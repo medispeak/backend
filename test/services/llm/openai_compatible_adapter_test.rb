@@ -104,6 +104,30 @@ class OpenaiCompatibleAdapterTest < Minitest::Test
     end
   end
 
+  def test_structure_sends_the_models_service_tier
+    stub_request(:post, "https://api.openai.com/v1/chat/completions")
+      .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: chat_body)
+
+    cfg = config(model: "gpt-6.1-sol", caps: { supports_json_schema: true, reasoning_effort: "low", service_tier: "ultrafast" })
+    adapter(cfg).structure(messages: [ { role: "user", content: "hi" } ], schema: core_schema)
+
+    assert_requested(:post, "https://api.openai.com/v1/chat/completions") do |req|
+      body = JSON.parse(req.body)
+      body["service_tier"] == "ultrafast" && body["reasoning_effort"] == "low"
+    end
+  end
+
+  def test_structure_omits_service_tier_when_the_model_declares_none
+    stub_request(:post, "https://api.openai.com/v1/chat/completions")
+      .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: chat_body)
+
+    adapter.structure(messages: [ { role: "user", content: "hi" } ], schema: core_schema)
+
+    assert_requested(:post, "https://api.openai.com/v1/chat/completions") do |req|
+      !JSON.parse(req.body).key?("service_tier")
+    end
+  end
+
   def test_429_maps_to_rate_limited
     stub_request(:post, "https://api.openai.com/v1/chat/completions")
       .to_return(status: 429, headers: { "Content-Type" => "application/json" },

@@ -129,6 +129,7 @@ module Llm
 
       def chat(params)
         params[:reasoning_effort] = config.reasoning_effort if config.reasoning_effort
+        params[:service_tier] = config.service_tier if config.service_tier
         client.chat(parameters: params)
       end
 
