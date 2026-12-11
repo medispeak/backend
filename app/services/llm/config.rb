@@ -48,6 +48,15 @@ module Llm
       value.to_s unless value.to_s.strip.empty?
     end
 
+    # OpenAI processing tier ("fast", "ultrafast", "flex", ...), sent as
+    # `service_tier`. From the model row only, like reasoning_effort: the
+    # fallback inherits assignment options, and a tier one model supports
+    # (ultrafast is Sol/Astra only) 400s on another.
+    def service_tier
+      value = @capabilities[:service_tier] || @capabilities["service_tier"]
+      value.to_s unless value.to_s.strip.empty?
+    end
+
     # ASR task mode, derived from the resolved assignment options:
     #   :transcribe (default) — keep the spoken language (incl. code-mix).
     #   :translate            — Whisper translates the audio to English.
