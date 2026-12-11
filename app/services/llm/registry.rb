@@ -7,7 +7,8 @@ module Llm
       openai_compatible: "Llm::Adapters::OpenaiCompatible",
       anthropic: "Llm::Adapters::Anthropic",
       sarvam: "Llm::Adapters::Sarvam",
-      azure_foundry: "Llm::Adapters::AzureFoundry"
+      azure_foundry: "Llm::Adapters::AzureFoundry",
+      gemini: "Llm::Adapters::Gemini"
     }.freeze
 
     def self.adapter_for(config)

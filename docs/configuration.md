@@ -20,7 +20,7 @@ A provider endpoint and its credentials.
 | Attribute         | Notes |
 |-------------------|-------|
 | `name`            | Human label. |
-| `kind`            | `openai_compatible`, `anthropic`, `sarvam`, or `azure_foundry`. (Gemini rides `openai_compatible` via its OpenAI-compatible endpoint.) |
+| `kind`            | `openai_compatible`, `anthropic`, `sarvam`, `azure_foundry`, or `gemini`. (`gemini` is speech-to-text only; Gemini chat/vision models ride `openai_compatible` via their OpenAI-compatible endpoint.) |
 | `base_url`        | The endpoint host root (see note below). |
 | `api_key`         | Active Record **encrypted** column. |
 | `organization_id` | Optional (OpenAI org id). |
@@ -39,6 +39,9 @@ A provider endpoint and its credentials.
 - For `azure_foundry`, `base_url` is your Foundry Speech resource root, e.g.
   `https://your-resource.cognitiveservices.azure.com`; the adapter appends
   `/speechtotext/transcriptions:transcribe`.
+- For `gemini`, `base_url` is `https://generativelanguage.googleapis.com`; the
+  adapter POSTs to `/v1beta/interactions` (override the version segment with
+  `options: { gemini_api_version: "v1" }` on the assignment).
 
 > "Run your own model" is simply an `openai_compatible` provider whose `base_url`
 > points at your server, e.g. `http://localhost:8000/`.
@@ -290,6 +293,34 @@ Adding another Foundry model is a data change, never a code change:
   resource speak the OpenAI-compatible surface: use an `openai_compatible`
   provider with `base_url: "https://your-resource.services.ai.azure.com/openai/"`
   (the client appends `/v1`) and the deployment name as `api_model_id`.
+
+### Gemini Transcribe 1 (Gemini API) ASR
+
+Provisioned by the `ProvisionGeminiTranscribe1` migration (and `db:seed`) as a
+selectable model — no assignment changes until an operator picks it. The key
+comes from `GEMINI_API_KEY` at migrate/seed time, or set it on the provider row
+in the admin UI.
+
+```ruby
+gemini = AiProvider.find_by!(name: "Gemini", kind: "gemini")
+transcribe = gemini.ai_models.find_by!(api_model_id: "gemini-transcribe-1")
+
+# Auto-detects 93 languages (code-switching included); a language hint is sent
+# as a BCP-47 code. phrase_list is sent as custom_vocabulary (max 1,000 terms).
+# Gemini Transcribe has no translate task, so an asr_mode: "translate"
+# assignment goes straight to its fallback — give it a Whisper fallback there.
+ModelAssignment.create!(scope_type: "System", function: "asr", ai_model: transcribe,
+                        fallback_ai_model: whisper,
+                        options: { phrase_list: [ "Dolo 650", "Metformin" ] })
+```
+
+- Audio is sent inline (base64) with `store: false`, so Google does not keep
+  the interaction for later retrieval. WebM/Opus, Ogg, WAV, MP3, M4A/MP4 and
+  AAC are accepted as-is — no ffmpeg remux.
+- Billed in tokens ($1.25/M audio in, $7.50/M text out); metered per minute at
+  Google's blended $0.0032/min. When the caller has no measured duration, it is
+  derived from the reported audio tokens (25 per second). Token counts are kept
+  on the usage event.
 
 ### Important constraints
 
