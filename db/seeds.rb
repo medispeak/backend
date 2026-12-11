@@ -318,6 +318,14 @@ azure_foundry_provider = AiProvider.find_or_create_by!(name: "Azure Foundry") do
   p.api_key = ENV["AZURE_FOUNDRY_API_KEY"] if ENV["AZURE_FOUNDRY_API_KEY"].present?
 end
 
+# Gemini API (native): Google's Gemini Transcribe speech-to-text over the
+# Interactions API. Matched on kind too, so a "Gemini" openai_compatible row
+# for chat models is never reused for ASR. Key from ENV.
+gemini_provider = AiProvider.find_or_create_by!(name: "Gemini", kind: "gemini") do |p|
+  p.base_url = "https://generativelanguage.googleapis.com"
+  p.api_key = ENV["GEMINI_API_KEY"] if ENV["GEMINI_API_KEY"].present?
+end
+
 # Models (natural key: api_model_id + ai_provider)
 whisper_model = AiModel.find_or_create_by!(ai_provider: openai_provider, api_model_id: "whisper-1") do |m|
   m.display_name = "Whisper v2 (OpenAI)"
@@ -384,6 +392,15 @@ end
 # fallback for the segment path.
 AiModel.find_or_create_by!(ai_provider: azure_foundry_provider, api_model_id: "mai-transcribe-1.5") do |m|
   m.display_name = "MAI-Transcribe 1.5 (Azure Foundry)"
+  m.capabilities = { "accepts_audio" => true, "can_transcribe" => true }
+end
+
+# Gemini Transcribe 1 — 93 languages with auto-detect and code-switching;
+# accepts the browser's WebM/Opus natively (verified live). Entity biasing via
+# options[:phrase_list] (sent as custom_vocabulary). No translate task: a
+# :translate assignment falls back, so pair it with a Whisper fallback there.
+AiModel.find_or_create_by!(ai_provider: gemini_provider, api_model_id: "gemini-transcribe-1") do |m|
+  m.display_name = "Gemini Transcribe 1 (Gemini API)"
   m.capabilities = { "accepts_audio" => true, "can_transcribe" => true }
 end
 
@@ -469,6 +486,14 @@ end
 # MAI-Transcribe 1.5: $0.36 per hour of audio -> per-minute.
 AudioModelPrice.find_or_create_by!(provider: "Azure Foundry", model: "mai-transcribe-1.5") do |amp|
   amp.price_per_minute = 0.006
+  amp.currency = "USD"
+  amp.effective_at = Time.current
+end
+
+# Gemini Transcribe 1: billed in tokens ($1.25/M audio in, $7.50/M text out);
+# Google's blended rate is $0.0032 per minute of audio.
+AudioModelPrice.find_or_create_by!(provider: "Gemini", model: "gemini-transcribe-1") do |amp|
+  amp.price_per_minute = 0.0032
   amp.currency = "USD"
   amp.effective_at = Time.current
 end
