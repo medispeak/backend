@@ -43,6 +43,7 @@ The `medispeak_backend` service is the core Rails application. It depends on the
 - **Build Arguments**: The build process takes several arguments, such as `RAILS_ENV`, `BUNDLE_DEPLOYMENT`, and others for bundling gems and preparing the Rails environment.
 - **Environment Variables**:
   - OpenAI credentials (`OPENAI_ACCESS_TOKEN`, `OPENAI_ORGANIZATION_ID`).
+  - Google Vertex AI credentials (`VERTEX_AI_CREDENTIALS`, optionally `VERTEX_AI_PROJECT` and `VERTEX_AI_LOCATION`).
   - Object storage credentials (`SPACES_ACCESS_KEY_ID`, `SPACES_SECRET_ACCESS_KEY`, etc.; `AWS_*` for the legacy S3 service).
   - PostgreSQL database connection details (`DB_HOST`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`).
   - Plugin-related configuration (`PLUGIN_BASE_URL`).
@@ -61,6 +62,12 @@ Before running the services, you’ll need to configure environment variables. T
 # OpenAI Credentials
 OPENAI_ACCESS_TOKEN=your_openai_access_token
 OPENAI_ORGANIZATION_ID=your_openai_organization_id
+
+# Vertex AI: raw service-account JSON. This is the deployment-secret fallback
+# when the provider row's encrypted api_key is blank.
+VERTEX_AI_CREDENTIALS={"type":"service_account","project_id":"your-project-id","private_key":"...","client_email":"vertex-ai@your-project-id.iam.gserviceaccount.com"}
+VERTEX_AI_PROJECT=your-project-id
+VERTEX_AI_LOCATION=asia-south1
 
 # Plugin Configuration
 PLUGIN_BASE_URL=https://medispeak-app.pages.dev
