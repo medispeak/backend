@@ -14,9 +14,11 @@ concurrency:
 permissions:
   contents: read
 
+# Runners are pinned: ruby/setup-ruby has no Ruby 3.4.1 build for ubuntu-26.04
+# (now ubuntu-latest). Move to a newer image together with .ruby-version.
 jobs:
   scan_ruby:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     steps:
@@ -33,7 +35,7 @@ jobs:
         run: bin/brakeman --no-pager
 
   scan_deps:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     steps:
@@ -50,7 +52,7 @@ jobs:
         run: bundle exec bundle-audit check --update
 
   scan_js:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     steps:
@@ -67,7 +69,7 @@ jobs:
         run: bin/importmap audit
 
   lint:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - name: Checkout code
@@ -83,7 +85,7 @@ jobs:
         run: bin/rubocop -f github
 
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
 
     services:
