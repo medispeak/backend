@@ -78,13 +78,14 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          # Read the commit from the checkout, so OCI labels point at the
-          # commit that was built (github.sha is main's tip for workflow_run).
-          context: git
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
             type=raw,value=latest-${{ github.run_number }}
             type=raw,value=latest
+          # For workflow_run, github.sha is main's tip, not the commit built.
+          # (context: git can't read the shallow detached checkout.)
+          labels: |
+            org.opencontainers.image.revision=${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: Build and push
         uses: docker/build-push-action@v6
