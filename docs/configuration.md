@@ -20,7 +20,7 @@ A provider endpoint and its credentials.
 | Attribute         | Notes |
 |-------------------|-------|
 | `name`            | Human label. |
-| `kind`            | `openai_compatible`, `anthropic`, `sarvam`, `azure_foundry`, or `gemini`. (`gemini` is speech-to-text only; Gemini chat/vision models ride `openai_compatible` via their OpenAI-compatible endpoint.) |
+| `kind`            | `openai_compatible`, `anthropic`, `sarvam`, `azure_foundry`, `gemini`, or `vertex_ai`. (`gemini` is speech-to-text only; Gemini chat/vision models ride `openai_compatible` via their OpenAI-compatible endpoint, or `vertex_ai` on Google Cloud.) |
 | `base_url`        | The endpoint host root (see note below). |
 | `api_key`         | Active Record **encrypted** column. |
 | `organization_id` | Optional (OpenAI org id). |
@@ -42,6 +42,23 @@ A provider endpoint and its credentials.
 - For `gemini`, `base_url` is `https://generativelanguage.googleapis.com`; the
   adapter POSTs to `/v1beta/interactions` (override the version segment with
   `options: { gemini_api_version: "v1" }` on the assignment).
+- For `vertex_ai`, `api_key` is the **service-account key JSON**, raw or
+  base64-encoded (the service account needs `roles/aiplatform.user`). The
+  adapter mints OAuth tokens itself. `base_url` is optional — leave it blank to
+  use the default region, or set a regional Vertex host such as
+  `https://us-central1-aiplatform.googleapis.com` to switch the provider's
+  region in the admin UI. Model ids work with or without the `google/` prefix
+  (e.g. `google/gemini-3.5-flash-lite` or `gemini-3.5-flash-lite`) across
+  structuring, document OCR (images + PDFs), and inline-audio ASR (set
+  `supports_json_schema` on structuring/combined-OCR models for strict
+  structured output; set `supports_vision` and `supports_pdf` for OCR). ASR has
+  no translate mode. Chirp is not supported (it is only served from the `us`/`eu`
+  multi-regions).
+  Region defaults to `asia-south1` (Indian data residency) and can be changed via
+  assignment `options: { vertex_location: "us-central1" }`, a regional
+  `base_url` on the provider, or `VERTEX_AI_LOCATION`. Other assignment
+  `options` (all optional): `vertex_project` (default: `VERTEX_AI_PROJECT` or
+  the key's `project_id`) and `phrase_list` for ASR biasing.
 
 > "Run your own model" is simply an `openai_compatible` provider whose `base_url`
 > points at your server, e.g. `http://localhost:8000/`.

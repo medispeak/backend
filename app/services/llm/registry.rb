@@ -8,7 +8,8 @@ module Llm
       anthropic: "Llm::Adapters::Anthropic",
       sarvam: "Llm::Adapters::Sarvam",
       azure_foundry: "Llm::Adapters::AzureFoundry",
-      gemini: "Llm::Adapters::Gemini"
+      gemini: "Llm::Adapters::Gemini",
+      vertex_ai: "Llm::Adapters::VertexAi"
     }.freeze
 
     def self.adapter_for(config)
