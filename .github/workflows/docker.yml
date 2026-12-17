@@ -95,13 +95,14 @@ jobs:
           push: ${{ env.PUSH == 'true' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          # The final stage declares these ARGs without defaults and copies
-          # "${BUNDLE_PATH}" from the build stage, so they must be set.
+          # The current Dockerfile declares these ARGs without defaults and
+          # copies "${BUNDLE_PATH}" from the build stage, so they must be set.
+          # Drop them once the Dockerfile defaults to production.
           build-args: |
             RAILS_ENV=production
             BUNDLE_DEPLOYMENT=1
             BUNDLE_PATH=/usr/local/bundle
-            BUNDLE_WITHOUT=development
+            BUNDLE_WITHOUT=development:test
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
