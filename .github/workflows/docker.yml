@@ -1,6 +1,6 @@
 name: Docker
 
-# Builds the production image from the Dockerfile and publishes it to GHCR as
+# Builds the production image from Dockerfile.prod and publishes it to GHCR as
 #   ghcr.io/<owner>/<repo>:latest-<run number>   (immutable, for deployments)
 #   ghcr.io/<owner>/<repo>:latest                (moving)
 #
@@ -15,8 +15,8 @@ on:
     branches: [main]
   pull_request:
     paths:
-      - Dockerfile
-      - .dockerignore
+      - Dockerfile.prod
+      - Dockerfile.prod.dockerignore
       - Gemfile
       - Gemfile.lock
       - .ruby-version
@@ -91,18 +91,11 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
+          file: Dockerfile.prod
           platforms: linux/amd64
           push: ${{ env.PUSH == 'true' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          # The current Dockerfile declares these ARGs without defaults and
-          # copies "${BUNDLE_PATH}" from the build stage, so they must be set.
-          # Drop them once the Dockerfile defaults to production.
-          build-args: |
-            RAILS_ENV=production
-            BUNDLE_DEPLOYMENT=1
-            BUNDLE_PATH=/usr/local/bundle
-            BUNDLE_WITHOUT=development:test
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
