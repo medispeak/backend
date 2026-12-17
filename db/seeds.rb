@@ -2,11 +2,15 @@
 # not create duplicate records. Natural keys are used with find_or_create_by, and
 # other attributes are assigned inside the block / via update.
 
-# Create a user (natural key: email)
-user = User.find_or_create_by!(email: 'admin@example.com') do |u|
-  u.password = 'password123'
-  u.password_confirmation = 'password123'
-  u.admin = true
+# Demo admin for local development/test databases only (natural key: email).
+# Never created in production or any other environment: its credentials are
+# public. Create real admins with operator-chosen passwords instead.
+if Rails.env.local?
+  user = User.find_or_create_by!(email: 'admin@example.com') do |u|
+    u.password = 'password123'
+    u.password_confirmation = 'password123'
+    u.admin = true
+  end
 end
 
 # Create the Care template (natural key: name)
@@ -499,7 +503,7 @@ AudioModelPrice.find_or_create_by!(provider: "Gemini", model: "gemini-transcribe
 end
 
 # Credits for the admin user's account so it can immediately run metered calls.
-admin_account = User.find_by(email: "admin@example.com")&.account
+admin_account = user&.account
 if admin_account.present?
   AccountCredit.find_or_create_by!(account: admin_account) do |c|
     c.balance = 100.0
@@ -512,7 +516,7 @@ if admin_account.present?
 end
 
 puts "Seeds created successfully!"
-puts "User email: #{user.email}"
+puts "User email: #{user.email}" if user
 puts "Care Template: #{care_template.name}"
 puts "Medispeak Template: #{medispeak_template.name}"
 puts "Total Domains created: #{Domain.count}"

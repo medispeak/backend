@@ -30,7 +30,8 @@ Don't follow a summary here — the real instructions are maintained in:
 - [`docs/docker_setup_guide.md`](docs/docker_setup_guide.md) — the containerized
   path via `docker-compose.yml`.
 
-Seeding creates a demo admin account; the credentials are in the setup doc.
+Seeding a development database creates a demo admin account (development and
+test only); the credentials are in the setup doc.
 
 ## Running the tests
 

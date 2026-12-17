@@ -106,7 +106,7 @@ We've created a demo account for you to use right away. Here are the login detai
 - **Username:** `admin@example.com`
 - **Password:** `password123`
 
-These credentials were automatically added to your database during the seeding process. Feel free to use them to dive right in!
+These credentials are added only to **local development and test** databases during seeding. Seeding in production (or any other environment) does not create this account, and existing deployments that still had it with this password get it rotated to a random one by a migration. Never use these credentials for anything but a local development database.
 
 ### Exploring the Admin Panel
 

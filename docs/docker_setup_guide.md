@@ -161,6 +161,12 @@ After setting up the environment variables, you're ready to bring up the service
   docker-compose exec medispeak_backend bundle exec rails db:seed
   ```
 
+  The demo admin (`admin@example.com`) is only seeded when `RAILS_ENV` is `development` or `test`. In production, create your first admin with a strong password of your own (set `ADMIN_PASSWORD` in your shell first):
+
+  ```bash
+  docker-compose exec -e ADMIN_PASSWORD="$ADMIN_PASSWORD" medispeak_backend bundle exec rails runner 'User.create!(email: "you@your-org.example", password: ENV.fetch("ADMIN_PASSWORD"), admin: true)'
+  ```
+
 - **Accessing the Rails Console**:
   If you need to open the Rails console for debugging or testing, you can do so by running:
 
