@@ -5,8 +5,8 @@ on:
   push:
     branches: [main]
 
-# Superseded pull request runs are cancelled; main runs always finish, since
-# the Docker workflow publishes an image for every main commit whose CI passed.
+# Superseded pull request runs are cancelled; main runs always finish, so every
+# commit on main (and every published image) has a CI result to check.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
