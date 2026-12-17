@@ -23,7 +23,7 @@ gem "administrate", github: "thoughtbot/administrate", branch: "main"
 # Open AI ruby
 gem "ruby-openai", "~> 6.2"
 # Pagy for pagination
-gem "pagy", "~> 6.0"
+gem "pagy", "~> 43.8"
 # Pundit for authorization
 gem "pundit", "~> 2.4"
 # Admin "view as user" support. Overrides current_user without touching the
