@@ -4,14 +4,13 @@ name: Docker
 #   ghcr.io/<owner>/<repo>:latest-<run number>   (immutable, for deployments)
 #   ghcr.io/<owner>/<repo>:latest                (moving)
 #
-# Publishing happens only for main commits whose CI run passed, or on a manual
-# run from main. Pull requests that touch the image build it without pushing,
-# so a broken Dockerfile is caught before merge.
+# Every push to main (each merged pull request) publishes, without waiting for
+# CI: check CI before deploying a tag. Manual runs publish only from main.
+# Pull requests that touch the image build it without pushing, so a broken
+# Dockerfile is caught before merge.
 
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
+  push:
     branches: [main]
   pull_request:
     paths:
@@ -24,8 +23,10 @@ on:
       - .github/workflows/docker.yml
   workflow_dispatch:
 
+# One build per ref at a time. Pull request builds are superseded by newer
+# pushes; main builds queue, so `latest` ends on the newest commit.
 concurrency:
-  group: docker-${{ github.event_name }}-${{ github.event.workflow_run.head_branch || github.ref }}
+  group: docker-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -37,30 +38,20 @@ env:
 
 jobs:
   build:
-    # workflow_run fires for every completed CI run on a branch named main,
-    # including CI runs for pull requests from forks, and it runs with this
-    # repository's token. Only publish CI runs for pushes to this repository.
-    if: >-
-      github.event_name != 'workflow_run' || (
-        github.event.workflow_run.conclusion == 'success' &&
-        github.event.workflow_run.event == 'push' &&
-        github.event.workflow_run.head_repository.full_name == github.repository
-      )
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
       packages: write
     env:
-      # Manual runs publish only from main, so `latest` always tracks main.
-      PUSH: ${{ github.event_name == 'workflow_run' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
+      # Publish from main only (pushes and manual runs), so `latest` always
+      # tracks main. Pull request builds never push.
+      PUSH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
         with:
-          # For workflow_run, build the commit CI tested, not the branch tip.
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
 
       - name: Set up Docker Buildx
@@ -82,10 +73,6 @@ jobs:
           tags: |
             type=raw,value=latest-${{ github.run_number }}
             type=raw,value=latest
-          # For workflow_run, github.sha is main's tip, not the commit built.
-          # (context: git can't read the shallow detached checkout.)
-          labels: |
-            org.opencontainers.image.revision=${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: Build and push
         uses: docker/build-push-action@v6
