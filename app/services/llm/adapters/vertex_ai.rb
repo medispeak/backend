@@ -229,14 +229,20 @@ module Llm
       def project
         value = config.options[:vertex_project].presence ||
                 ENV["VERTEX_AI_PROJECT"].presence ||
-                Llm::GoogleAccessToken.project_id(config.api_key)
+                Llm::GoogleAccessToken.project_id(credentials)
         raise Llm::Error, "Vertex AI project is unknown: set vertex_project or use a key with project_id" if value.blank?
 
         value.to_s
       end
 
+      def credentials
+        config.api_key.presence || ENV["VERTEX_AI_CREDENTIALS"].presence
+      end
+
       def access_token
-        Llm::GoogleAccessToken.fetch(config.api_key)
+        raise Llm::Error, "Vertex AI credentials are missing: set the provider api_key or VERTEX_AI_CREDENTIALS" if credentials.blank?
+
+        Llm::GoogleAccessToken.fetch(credentials)
       end
 
       def aiplatform_client

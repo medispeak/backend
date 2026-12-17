@@ -334,6 +334,14 @@ gemini_provider = AiProvider.find_or_create_by!(name: "Gemini", kind: "gemini") 
   p.api_key = ENV["GEMINI_API_KEY"] if ENV["GEMINI_API_KEY"].present?
 end
 
+# Google Vertex AI: deployment credentials are read from VERTEX_AI_CREDENTIALS
+# at runtime, so an empty provider api_key is intentional in secret-managed deployments.
+vertex_provider = AiProvider.find_or_create_by!(name: "Vertex AI", kind: "vertex_ai") do |p|
+  location = ENV["VERTEX_AI_LOCATION"].presence || "asia-south1"
+  p.base_url = "https://#{location}-aiplatform.googleapis.com"
+  p.api_key = ENV["VERTEX_AI_CREDENTIALS"] if ENV["VERTEX_AI_CREDENTIALS"].present?
+end
+
 # Models (natural key: api_model_id + ai_provider)
 whisper_model = AiModel.find_or_create_by!(ai_provider: openai_provider, api_model_id: "whisper-1") do |m|
   m.display_name = "Whisper v2 (OpenAI)"
@@ -410,6 +418,22 @@ end
 AiModel.find_or_create_by!(ai_provider: gemini_provider, api_model_id: "gemini-transcribe-1") do |m|
   m.display_name = "Gemini Transcribe 1 (Gemini API)"
   m.capabilities = { "accepts_audio" => true, "can_transcribe" => true }
+end
+
+AiModel.find_or_create_by!(ai_provider: vertex_provider, api_model_id: "gemini-3.5-flash-lite") do |m|
+  m.display_name = "Gemini 3.5 Flash-Lite ASR (Vertex AI)"
+  m.capabilities = { "accepts_audio" => true, "can_transcribe" => true }
+end
+
+AiModel.find_or_create_by!(ai_provider: vertex_provider, api_model_id: "google/gemini-3.5-flash-lite") do |m|
+  m.display_name = "Gemini 3.5 Flash-Lite (Vertex AI)"
+  m.capabilities = {
+    "can_structure" => true,
+    "supports_json_schema" => true,
+    "supports_vision" => true,
+    "supports_pdf" => true,
+    "max_output_tokens" => 65_536
+  }
 end
 
 # System-wide default assignments (natural key: scope_type + scope_id + function).

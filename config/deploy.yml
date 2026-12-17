@@ -33,7 +33,11 @@ registry:
 env:
   secret:
     - RAILS_MASTER_KEY
+    - VERTEX_AI_CREDENTIALS
   clear:
+    VERTEX_AI_PROJECT: <%= ENV["VERTEX_AI_PROJECT"] %>
+    VERTEX_AI_LOCATION: <%= ENV.fetch("VERTEX_AI_LOCATION", "asia-south1") %>
+
     # Set number of processes dedicated to Solid Queue (default: 1)
     # JOB_CONCURRENCY: 3
 

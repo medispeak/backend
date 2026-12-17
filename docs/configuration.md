@@ -58,7 +58,9 @@ A provider endpoint and its credentials.
   assignment `options: { vertex_location: "us-central1" }`, a regional
   `base_url` on the provider, or `VERTEX_AI_LOCATION`. Other assignment
   `options` (all optional): `vertex_project` (default: `VERTEX_AI_PROJECT` or
-  the key's `project_id`) and `phrase_list` for ASR biasing.
+  the key's `project_id`) and `phrase_list` for ASR biasing. For deployments,
+  `VERTEX_AI_CREDENTIALS` supplies raw or base64-encoded service-account JSON
+  when the provider DB `api_key` is blank; DB `api_key` takes precedence.
 
 > "Run your own model" is simply an `openai_compatible` provider whose `base_url`
 > points at your server, e.g. `http://localhost:8000/`.
