@@ -2,10 +2,7 @@
 # not create duplicate records. Natural keys are used with find_or_create_by, and
 # other attributes are assigned inside the block / via update.
 
-# Create the admin user (natural key: email). SEED_ADMIN_EMAIL and
-# SEED_ADMIN_PASSWORD replace the development defaults; set them for any
-# deployment others can reach. They apply only when the user is created:
-# changing them later never resets an existing user's password.
+# Admin login. SEED_ADMIN_* override the dev defaults, only when the user is first created.
 admin_email = ENV["SEED_ADMIN_EMAIL"].presence || "admin@example.com"
 admin_password = ENV["SEED_ADMIN_PASSWORD"].presence || "password123"
 

@@ -1,7 +1,6 @@
 require "test_helper"
 
-# db/seeds.rb runs on every empty database (bin/docker-entrypoint runs
-# db:prepare), so the admin it creates is a real login on a fresh deployment.
+# db:prepare seeds every empty database, so this admin is a real login on fresh deployments.
 class SeedsTest < ActiveSupport::TestCase
   SEEDS = Rails.root.join("db/seeds.rb")
 

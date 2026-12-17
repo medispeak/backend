@@ -5,8 +5,7 @@ on:
   push:
     branches: [main]
 
-# Superseded pull request runs are cancelled; main runs always finish, so every
-# commit on main (and every published image) has a CI result to check.
+# Cancel superseded PR runs; main runs always finish, so every commit has a CI result.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -14,8 +13,7 @@ concurrency:
 permissions:
   contents: read
 
-# Runners are pinned: ruby/setup-ruby has no Ruby 3.4.1 build for ubuntu-26.04
-# (now ubuntu-latest). Move to a newer image together with .ruby-version.
+# Runners are pinned so a new ubuntu-latest image can't change CI underneath a PR.
 jobs:
   scan_ruby:
     runs-on: ubuntu-24.04

@@ -1,13 +1,7 @@
 name: Docker
 
-# Builds the production image from Dockerfile.prod and publishes it to GHCR as
-#   ghcr.io/<owner>/<repo>:latest-<run number>   (immutable, for deployments)
-#   ghcr.io/<owner>/<repo>:latest                (moving)
-#
-# Every push to main (each merged pull request) publishes, without waiting for
-# CI: check CI before deploying a tag. Manual runs publish only from main.
-# Pull requests that touch the image build it without pushing, so a broken
-# Dockerfile is caught before merge.
+# Every push to main publishes Dockerfile.prod to GHCR as latest-<run number> and latest,
+# without waiting for CI. Pull requests that touch the image only build it.
 
 on:
   push:
@@ -23,8 +17,7 @@ on:
       - .github/workflows/docker.yml
   workflow_dispatch:
 
-# One build per ref at a time. Pull request builds are superseded by newer
-# pushes; main builds queue, so `latest` ends on the newest commit.
+# PR builds are superseded; main builds queue, so `latest` ends on the newest commit.
 concurrency:
   group: docker-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -44,8 +37,7 @@ jobs:
       contents: read
       packages: write
     env:
-      # Publish from main only (pushes and manual runs), so `latest` always
-      # tracks main. Pull request builds never push.
+      # Publish only from main; pull request builds never push.
       PUSH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
 
     steps:
