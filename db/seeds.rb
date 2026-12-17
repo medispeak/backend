@@ -2,11 +2,22 @@
 # not create duplicate records. Natural keys are used with find_or_create_by, and
 # other attributes are assigned inside the block / via update.
 
-# Create a user (natural key: email)
-user = User.find_or_create_by!(email: 'admin@example.com') do |u|
-  u.password = 'password123'
-  u.password_confirmation = 'password123'
+# Create the admin user (natural key: email). SEED_ADMIN_EMAIL and
+# SEED_ADMIN_PASSWORD replace the development defaults; set them for any
+# deployment others can reach. They apply only when the user is created:
+# changing them later never resets an existing user's password.
+admin_email = ENV["SEED_ADMIN_EMAIL"].presence || "admin@example.com"
+admin_password = ENV["SEED_ADMIN_PASSWORD"].presence || "password123"
+
+user = User.find_or_create_by!(email: admin_email) do |u|
+  u.password = admin_password
+  u.password_confirmation = admin_password
   u.admin = true
+
+  if Rails.env.production? && ENV["SEED_ADMIN_PASSWORD"].blank?
+    warn "WARNING: seeded admin #{admin_email} with the default password. " \
+         "Set SEED_ADMIN_PASSWORD before seeding, or change it now."
+  end
 end
 
 # Create the Care template (natural key: name)
@@ -499,7 +510,7 @@ AudioModelPrice.find_or_create_by!(provider: "Gemini", model: "gemini-transcribe
 end
 
 # Credits for the admin user's account so it can immediately run metered calls.
-admin_account = User.find_by(email: "admin@example.com")&.account
+admin_account = user.account
 if admin_account.present?
   AccountCredit.find_or_create_by!(account: admin_account) do |c|
     c.balance = 100.0

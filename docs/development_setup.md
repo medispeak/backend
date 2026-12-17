@@ -108,6 +108,8 @@ We've created a demo account for you to use right away. Here are the login detai
 
 These credentials were automatically added to your database during the seeding process. Feel free to use them to dive right in!
 
+To seed a different admin, set `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` before the database is first seeded. Always set them for a deployment others can reach: the image runs `db:prepare` on start, which seeds an empty database. They only apply when the user is created, so changing them later does not reset an existing password.
+
 ### Exploring the Admin Panel
 
 The demo account comes with admin privileges. This means you can access the admin panel.
