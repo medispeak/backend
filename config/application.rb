@@ -24,6 +24,11 @@ module MedispeakBackend
     # config.time_zone = "Central Time (US & Canada)"
     # config.eager_load_paths << Rails.root.join("extras")
 
+    # Nothing generates image variants (image_processing is not bundled), so
+    # don't load a variant processor; this also silences Active Storage's boot
+    # warning about the missing gem.
+    config.active_storage.variant_processor = :disabled
+
     # Do not analyze audio blobs. Active Storage attaches an AudioAnalyzer to
     # every audio/* blob, which enqueues a background job that downloads the
     # blob from S3 and shells out to ffprobe just to read a duration. Production

@@ -45,3 +45,10 @@
 # Ignore Docker-related files
 /.dockerignore
 /Dockerfile*
+
+# Ignore files not needed at runtime
+/test/
+/docs/
+/plans/
+/bruno/
+/docker-compose.yml
