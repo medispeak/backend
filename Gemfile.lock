@@ -300,7 +300,11 @@ GEM
       hashery (~> 2.0)
       ruby-rc4
       ttfunk
-    pg (1.5.9)
+    pg (1.7.1)
+    pg (1.7.1-aarch64-linux)
+    pg (1.7.1-arm64-darwin)
+    pg (1.7.1-x86_64-darwin)
+    pg (1.7.1-x86_64-linux)
     pp (0.6.4)
       prettyprint
     pretender (1.0.0)
@@ -528,7 +532,7 @@ DEPENDENCIES
   mocha (~> 2.7)
   pagy (~> 6.0)
   pdf-reader (~> 2.12)
-  pg (~> 1.1)
+  pg (~> 1.7)
   pretender (~> 1.0)
   propshaft
   pry
