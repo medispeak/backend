@@ -102,6 +102,8 @@ Rails.application.routes.draw do
 
       get :config, to: "config#show"
       get :usage, to: "usage#show"
+      get "inference/capabilities", to: "inference#capabilities"
+      post "inference", to: "inference#create"
     end
   end
 end

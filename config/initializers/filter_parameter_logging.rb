@@ -14,5 +14,5 @@ Rails.application.config.filter_parameters += [
   # original_filename, and lab reports are named after the patient far more
   # often than not ("ramesh-kumar-cbc-2026-08.pdf"), so leaving :document
   # unfiltered writes identifiers into every request line.
-  :document
+  :document, :images, :instructions, :input, :authorization
 ]

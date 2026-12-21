@@ -18,8 +18,8 @@ The code lives in `app/services/metering/` plus the `UsageEvent`,
 | Column                     | Source |
 |----------------------------|--------|
 | `account` / `api_token`    | The owning account and (optionally) token. |
-| `scribe_session_id` / `scribe_output_id` | The session and output the attempt belongs to (nil for v1). |
-| `function`                 | `asr`, `structuring`, or `combined`. |
+| `scribe_session_id` / `scribe_output_id` | The session and output the attempt belongs to (nil for v1 and inference). |
+| `function`                 | `asr`, `structuring`, `ocr`, or `inference`. |
 | `provider` / `model`       | From the result. |
 | `input_tokens` / `output_tokens` / `total_tokens` | Token usage (0 for ASR). |
 | `audio_seconds`            | Measured audio duration (0 for structuring). |
@@ -29,10 +29,10 @@ The code lives in `app/services/metering/` plus the `UsageEvent`,
 | `latency_ms`               | Call latency where available. |
 | `status`                   | `pending`, `finalized`, or `failed` (recorded as `finalized` by default). |
 
-One usage event corresponds to one physical attempt. With a fallback, the
-primary and the fallback attempt each produce their own event. A primary that
-consumed tokens but returned a bad/truncated response is still recorded and
-billed.
+Each provider attempt with usage produces its own event, including an abandoned
+primary call before fallback. [Inference](api/inference.md) has no fallback. Invalid
+or refused inference completions record provider spend as failed and leave the
+customer's balance unchanged.
 
 `UsageRecorder` is defensive: a `nil` usage block does not raise — tokens/audio
 default to zero and `PriceBook` returns zero cost rather than failing.
@@ -46,8 +46,8 @@ the total cost from two versioned tables, selecting the row effective at the
 given time (`ModelPrice.current(at)` / `AudioModelPrice.current(at)`):
 
 - **`ModelPrice`** — token pricing: `input_per_million`, `output_per_million`,
-  `currency`, `effective_at`, `deprecated_at`. Applied for `structuring` and
-  `combined`.
+  `currency`, `effective_at`, `deprecated_at`. Applied for `structuring`, `ocr`
+  and `inference`.
 
   ```
   token_cost = input_tokens/1e6 * input_per_million

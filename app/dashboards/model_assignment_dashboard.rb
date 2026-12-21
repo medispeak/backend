@@ -26,10 +26,20 @@ class ModelAssignmentDashboard < Administrate::BaseDashboard
     # Administrate resolves the AiModel class/dashboard from the association's
     # declared class_name (belongs_to :fallback_ai_model, class_name: "AiModel").
     fallback_ai_model: Field::BelongsTo,
+    inference_model_ids: Field::InferenceModels,
     # jsonb object edited as JSON text; the model (JsonObjectColumns) parses it.
     # NEVER Field::Text here — it persists the textarea as a JSON *string* and
     # takes down every resolver call (2026-08-16 incident).
     options: Field::JsonObject.with_options(
+      getter: ->(field) {
+        assignment = field.resource
+        options = assignment.options
+        if field.page == :form && assignment.function == "inference" && options.is_a?(Hash)
+          options.except("inference_model_ids")
+        else
+          options
+        end
+      },
       hint: 'JSON object of resolver options, e.g. {} or {"asr_mode": "translate"}. ' \
             'On an OCR assignment, {"ocr_mode": "extract_and_structure"} fills each output in ONE ' \
             "vision call and emits no transcript text (~3x cheaper on a single-output session; " \
@@ -74,6 +84,7 @@ class ModelAssignmentDashboard < Administrate::BaseDashboard
     scope_id
     function
     ai_model
+    inference_model_ids
     fallback_ai_model
     options
   ].freeze

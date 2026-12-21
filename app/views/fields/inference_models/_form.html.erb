@@ -1,0 +1,32 @@
+<div class="field-unit__label">
+  <strong id="inference-models-label">Additional inference models</strong>
+</div>
+<div class="field-unit__field" role="group" aria-labelledby="inference-models-label">
+  <p>The primary model is always included. Select up to <%= ModelAssignment::MAX_INFERENCE_ALTERNATIVES %> others.
+    Leave the fallback blank.</p>
+  <%= f.collection_check_boxes field.attribute, field.choices, :id, field.method(:label) do |choice| %>
+    <%= choice.label { choice.check_box + choice.text } %>
+  <% end %>
+  <p data-no-alternatives hidden>No additional active inference models are available.</p>
+</div>
+<%= javascript_tag nonce: true do %>
+  (() => {
+    const row = document.currentScript.closest(".field-unit");
+    const form = row.closest("form");
+    const task = form.querySelector("#model_assignment_function");
+    const primary = form.querySelector("#model_assignment_ai_model_id");
+    const choices = [...row.querySelectorAll('input[type="checkbox"]')];
+    function refresh() {
+      const inference = task.value === "inference";
+      row.style.display = inference ? "" : "none";
+      for (const box of choices) {
+        box.disabled = !inference || box.value === primary.value;
+        box.closest("label").style.display = box.disabled ? "none" : "";
+      }
+      row.querySelector("[data-no-alternatives]").hidden = choices.some(box => !box.disabled);
+    }
+    // Administrate's Selectize controls also trigger the native onchange callback.
+    task.onchange = primary.onchange = refresh;
+    refresh();
+  })();
+<% end %>
