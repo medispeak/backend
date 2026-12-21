@@ -1,11 +1,7 @@
 <%#
 # Model Assignments index (override)
 
-Injects a System-level resolution summary above the standard Administrate table
-so admins can see, at a glance, which model serves ASR vs Structuring vs the
-Combined function at the System scope. Resolution at request time is
-Page -> Account -> System -> ENV defaults; this panel shows the System row,
-which is the configurable global default.
+Shows the System model for each function above the standard Administrate table.
 %>
 
 <% content_for(:before_main) do %>
@@ -13,8 +9,9 @@ which is the configurable global default.
   <section class="main-content__body" style="margin-bottom: 1.5rem;">
     <h2 style="margin-bottom: 0.5rem;">System resolution (global defaults)</h2>
     <p style="margin-bottom: 0.75rem; color: #6b7280;">
-      Requests resolve Page &rarr; Account &rarr; System &rarr; ENV defaults.
-      These System assignments apply when no Page or Account override matches.
+      ASR, structuring and OCR use the nearest page, template, account or system assignment,
+      then environment defaults. Inference uses only the account, its ancestors and System.
+      Inference requires an explicit assignment and has no fallback.
     </p>
     <table class="cell">
       <thead>
@@ -47,7 +44,11 @@ which is the configurable global default.
               </td>
             <% else %>
               <td colspan="3" style="color: #9ca3af;">
-                Not configured &mdash; falls back to ENV defaults (e.g. OPENAI_ACCESS_TOKEN).
+                <% if function == "inference" %>
+                  Disabled unless assigned to an account or its ancestor.
+                <% else %>
+                  Not configured &mdash; falls back to ENV defaults (e.g. OPENAI_ACCESS_TOKEN).
+                <% end %>
               </td>
             <% end %>
           </tr>

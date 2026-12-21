@@ -24,7 +24,7 @@ class UsageEventTest < ActiveSupport::TestCase
   end
 
   test "exposes function enum values" do
-    assert_equal %w[asr structuring ocr], UsageEvent.functions.keys
+    assert_equal %w[asr structuring ocr inference], UsageEvent.functions.keys
   end
 
   test "exposes status enum values" do

@@ -10,6 +10,8 @@ class AiModel < ApplicationRecord
 
   scope :active, -> { where(active: true) }
 
+  INFERENCE_PROVIDERS = %w[anthropic openai_compatible vertex_ai].freeze
+
   CAPABILITIES = %i[
     accepts_audio can_transcribe can_structure
     supports_json_schema supports_function_calling native_diarization
@@ -23,7 +25,8 @@ class AiModel < ApplicationRecord
   FUNCTION_CAPABILITIES = {
     "asr" => %w[accepts_audio can_transcribe],
     "structuring" => %w[can_structure],
-    "ocr" => %w[supports_vision]
+    "ocr" => %w[supports_vision],
+    "inference" => %w[can_structure]
   }.freeze
 
   # Models that can serve `function`. jsonb containment, so it is one indexable
@@ -32,7 +35,8 @@ class AiModel < ApplicationRecord
     required = FUNCTION_CAPABILITIES[function.to_s]
     next none if required.blank?
 
-    required.reduce(all) do |scope, capability|
+    models = function.to_s == "inference" ? joins(:ai_provider).where(ai_providers: { kind: INFERENCE_PROVIDERS }) : all
+    required.reduce(models) do |scope, capability|
       scope.where("capabilities @> ?", { capability => true }.to_json)
     end
   }
@@ -53,6 +57,11 @@ class AiModel < ApplicationRecord
   end
 
   def serves?(function)
+    if function.to_s == "inference"
+      return FUNCTION_CAPABILITIES["inference"].all? { |key| capabilities[key] == true } &&
+        INFERENCE_PROVIDERS.include?(ai_provider&.kind)
+    end
+
     Array(FUNCTION_CAPABILITIES[function.to_s]).present? &&
       FUNCTION_CAPABILITIES[function.to_s].all? { |capability| capability?(capability) }
   end

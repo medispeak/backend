@@ -8,6 +8,37 @@ require "test_helper"
 # (prod incident 2026-08-16). The model must therefore coerce a JSON-text
 # assignment into a Hash and refuse anything that is not a JSON object.
 class ModelAssignmentTest < ActiveSupport::TestCase
+  test "inference allows up to twelve additional distinct model IDs in the specified order" do
+    capabilities = { supports_vision: true, can_structure: true }
+    primary = create(:ai_model, capabilities: capabilities)
+    extras = create_list(:ai_model, 12, capabilities: capabilities).reverse
+    options = { inference_model_ids: extras.map(&:id) }
+    assignment = create(:model_assignment, function: "inference", ai_model: primary, options: options.to_json)
+    assert_equal [ primary, *extras ], assignment.reload.inference_models
+    assignment.options = { inference_model_ids: [] }
+    assert_equal [ primary ], assignment.inference_models
+
+    id = extras.first.id
+    [ nil, true, id, id.to_s, {}, [ false ], [ id.to_s ], [ id.to_f ], [ 0 ], [ -1 ], [ 2**63 ],
+      [ [ id ] ], [ { id: id } ], [ primary.id ], [ id, id ], [ id, nil ], [ 2**63 - 1 ],
+      [ create(:ai_model).id ], extras.map(&:id) + [ create(:ai_model, capabilities: capabilities).id ] ].each do |ids|
+      assignment.options = { inference_model_ids: ids }
+      assert_not assignment.valid?, "accepted #{ids.inspect}"
+      assert assignment.errors[:options].any?
+    end
+  end
+
+  test "inference rejects duplicate public identities across distinct provider rows" do
+    capabilities = { supports_vision: true, can_structure: true }
+    primary = create(:ai_model, capabilities: capabilities)
+    provider = create(:ai_provider, name: primary.ai_provider.name)
+    duplicate = create(:ai_model, ai_provider: provider, api_model_id: primary.api_model_id, capabilities: capabilities)
+    assignment = build(:model_assignment, function: "inference", ai_model: primary,
+                       options: { inference_model_ids: [ duplicate.id ] })
+    assert_not assignment.valid?
+    assert assignment.errors[:options].any?
+  end
+
   test "options accepts a Hash unchanged" do
     ma = create(:model_assignment, options: { "asr_mode" => "translate" })
     assert_equal({ "asr_mode" => "translate" }, ma.reload.options)

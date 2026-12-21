@@ -78,6 +78,12 @@ module Llm
         raise map_transport_error(e)
       end
 
+      # Gemini 2.5+ and 3.x on Vertex think by default and draw reasoning tokens
+      # out of max_tokens even when capabilities.reasoning_effort is unset.
+      def output_budget(max_tokens)
+        clamp_ocr_budget(max_tokens.to_i + REASONING_HEADROOM)
+      end
+
       private
 
       def chat(params)
@@ -97,12 +103,6 @@ module Llm
           type: "image_url",
           image_url: { url: "data:#{doc[:content_type]};base64,#{Base64.strict_encode64(doc[:data])}" }
         }
-      end
-
-      # Gemini 2.5+ and 3.x on Vertex think by default and draw reasoning tokens
-      # out of max_tokens even when capabilities.reasoning_effort is unset.
-      def output_budget(max_tokens)
-        clamp_ocr_budget(max_tokens.to_i + REASONING_HEADROOM)
       end
 
       # Vertex's OpenAI-compatible endpoint reports Gemini thinking tokens in
@@ -181,7 +181,7 @@ module Llm
       # The token expires after one hour; rebuild each client so a long-lived
       # Rails process never retains a stale Authorization header.
       def client
-        OpenAI::Client.new(client_options)
+        build_client
       end
 
       def client_options

@@ -30,28 +30,32 @@ module Llm
 
       # `documents` structures straight from the source file instead of from
       # already-extracted text (Llm::Config#ocr_mode :extract_and_structure).
-      def structure(messages:, schema:, documents: nil, max_tokens: nil, **_opts)
+      def structure(messages:, schema:, documents: nil, max_tokens: nil, strict: false, **_opts)
         started = monotonic
 
         response = client.post("/v1/messages", request_body(messages, schema, documents, max_tokens))
         resp = response.body
+        raise Llm::BadResponse, "Invalid Messages response" unless resp.is_a?(Hash)
+
+        elapsed = elapsed_ms(started)
+        usage = structure_usage(resp["usage"], strict: strict, latency_ms: elapsed)
         # With documents attached this is the same completeness rule the OCR
         # path uses, so a truncation raises INSIDE the attempt (where Caller can
         # spend the fallback) and a refusal becomes Llm::Refused. tool_use is a
         # valid terminal stop reason for a forced-tool call.
-        if documents.present? && resp["stop_reason"].to_s != "tool_use"
-          guard_ocr_completion!(resp["stop_reason"], usage: usage_from(resp["usage"]),
-                                                     latency_ms: elapsed_ms(started))
+        if (strict || documents.present?) && resp["stop_reason"].to_s != "tool_use"
+          guard_ocr_completion!(resp["stop_reason"], usage: usage, latency_ms: elapsed)
+          raise billed_ocr_error("Expected tool completion", usage: usage, latency_ms: elapsed) if strict
         end
-        structured = extract_tool_input(resp)
+        structured = extract_tool_input(resp, usage: usage, latency_ms: elapsed, strict: strict)
 
         Llm::Result.new(
           structured: structured,
           model: config.api_model_id,
           provider: config.provider_name || config.provider_kind.to_s,
-          usage: usage_from(resp["usage"]),
+          usage: usage,
           finish_reason: resp["stop_reason"],
-          latency_ms: elapsed_ms(started),
+          latency_ms: elapsed,
           raw: resp
         )
       rescue Faraday::Error => e
@@ -181,17 +185,16 @@ module Llm
       # Find the forced tool_use block and return its parsed input hash. A 2xx
       # response without the expected block is a bad response (e.g. truncation
       # or refusal), which triggers fallback upstream.
-      def extract_tool_input(resp)
+      def extract_tool_input(resp, usage:, latency_ms:, strict:)
         blocks = resp["content"]
         unless blocks.is_a?(Array)
-          raise Llm::BadResponse, "Anthropic response missing content blocks"
+          raise billed_ocr_error("Anthropic response missing content blocks", usage: usage, latency_ms: latency_ms)
         end
 
-        block = blocks.find do |b|
-          b.is_a?(Hash) && b["type"] == "tool_use" && b["name"] == TOOL_NAME
-        end
-        unless block
-          raise Llm::BadResponse, "Anthropic response missing #{TOOL_NAME} tool_use block"
+        tools = blocks.select { |b| b.is_a?(Hash) && b["type"] == "tool_use" }
+        block = tools.find { |b| b["name"] == TOOL_NAME }
+        unless block && (!strict || tools.one?)
+          raise billed_ocr_error("Expected #{TOOL_NAME} tool_use block", usage: usage, latency_ms: latency_ms)
         end
 
         block["input"]

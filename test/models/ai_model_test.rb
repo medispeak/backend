@@ -63,7 +63,7 @@ class AiModelTest < ActiveSupport::TestCase
   test "functions lists every function a model can serve" do
     both = discovery_model("can_structure" => true, "supports_vision" => true)
 
-    assert_equal %w[structuring ocr], both.functions
+    assert_equal %w[structuring ocr inference], both.functions
     assert both.serves?("ocr")
     assert_not both.serves?("asr")
   end

@@ -36,13 +36,24 @@ module Llm
 
       # `documents` structures straight from the source file instead of from
       # already-extracted text (Llm::Config#ocr_mode :extract_and_structure).
-      def structure(messages:, schema:, documents: nil, max_tokens: nil, **_opts)
+      def structure(messages:, schema:, documents: nil, max_tokens: nil, strict: false, **_opts)
         started = monotonic
         params = { model: config.api_model_id, messages: with_documents(messages, documents) }
-        params[:response_format] = json_schema_format(schema) if config.capability?(:supports_json_schema)
+        if config.capability?(:supports_json_schema)
+          params[:response_format] = json_schema_format(strict ? schema : to_openai_strict(schema))
+        end
         params[output_budget_param] = output_budget(max_tokens) if max_tokens
 
         response = chat(params)
+        raise Llm::BadResponse, "Invalid chat response" unless response.is_a?(Hash)
+
+        elapsed = elapsed_ms(started)
+        usage = structure_usage(response["usage"], strict: strict, latency_ms: elapsed)
+        choices = response["choices"]
+        if strict && !(choices.is_a?(Array) && choices.size == 1 && choices.first.is_a?(Hash) &&
+                       choices.first["message"].is_a?(Hash))
+          raise billed_ocr_error("Expected one chat completion", usage: usage, latency_ms: elapsed)
+        end
         choice = response.dig("choices", 0) || {}
         finish_reason = choice["finish_reason"]
         content = choice.dig("message", "content")
@@ -52,20 +63,23 @@ module Llm
         # — mirrors the Anthropic adapter's missing-tool-block handling. With
         # documents attached this is the same guard the OCR path uses, so a
         # refusal is Llm::Refused and is not retried on the fallback.
-        if documents.present?
-          guard_ocr_completion!(finish_reason, usage: usage_from(response["usage"]),
-                                               latency_ms: elapsed_ms(started))
+        if strict || documents.present?
+          finish_reason = "refusal" if strict && choice.dig("message", "refusal").present?
+          guard_ocr_completion!(finish_reason, usage: usage, latency_ms: elapsed)
+          if strict && !(finish_reason == "stop" && content.is_a?(String))
+            raise billed_ocr_error("Incomplete chat response", usage: usage, latency_ms: elapsed)
+          end
         elsif finish_reason && !%w[stop].include?(finish_reason.to_s)
           raise Llm::BadResponse, "model did not complete (finish_reason=#{finish_reason})"
         end
 
         Llm::Result.new(
-          structured: content && parse_json(content),
+          structured: content && parse_json(content, usage: usage, latency_ms: elapsed),
           model: config.api_model_id,
           provider: config.provider_name || config.provider_kind.to_s,
-          usage: usage_from(response["usage"]),
+          usage: usage,
           finish_reason: finish_reason,
-          latency_ms: elapsed_ms(started),
+          latency_ms: elapsed,
           raw: response
         )
       rescue Faraday::Error => e
@@ -125,17 +139,17 @@ module Llm
       # OpenAI's guidance is to reserve ~25k for them.
       REASONING_HEADROOM = 25_000
 
+      def output_budget(max_tokens)
+        max_tokens = max_tokens.to_i + REASONING_HEADROOM if config.reasoning_effort
+        clamp_ocr_budget(max_tokens)
+      end
+
       private
 
       def chat(params)
         params[:reasoning_effort] = config.reasoning_effort if config.reasoning_effort
         params[:service_tier] = config.service_tier if config.service_tier
         client.chat(parameters: params)
-      end
-
-      def output_budget(max_tokens)
-        max_tokens = max_tokens.to_i + REASONING_HEADROOM if config.reasoning_effort
-        clamp_ocr_budget(max_tokens)
       end
 
       # Which request field carries the OCR output budget.
@@ -186,14 +200,22 @@ module Llm
       # A 200 whose content is not valid JSON is a truncated/garbled response,
       # not a transport error. Map it to a transient BadResponse so Caller falls
       # back — mirrors the Anthropic adapter.
-      def parse_json(content)
-        JSON.parse(content)
-      rescue JSON::ParserError => e
-        raise Llm::BadResponse, "provider returned unparseable JSON content: #{e.message}"
+      def parse_json(content, usage:, latency_ms:)
+        JSON.parse(content, allow_duplicate_key: false)
+      rescue JSON::ParserError, TypeError
+        raise billed_ocr_error("provider returned unparseable JSON content", usage: usage, latency_ms: latency_ms)
       end
 
       def client
-        @client ||= OpenAI::Client.new(client_options)
+        @client ||= build_client
+      end
+
+      def build_client
+        # ruby-openai 6.x logs entire provider error bodies to stdout. These
+        # may echo clinical inputs. Keep Faraday's normal raise_error handler.
+        OpenAI::Client.new(client_options) do |connection|
+          connection.builder.delete(OpenAI::MiddlewareErrors)
+        end
       end
 
       def client_options
@@ -207,10 +229,10 @@ module Llm
         opts
       end
 
-      def json_schema_format(core_schema)
+      def json_schema_format(schema)
         {
           type: "json_schema",
-          json_schema: { name: "extraction", strict: true, schema: to_openai_strict(core_schema) }
+          json_schema: { name: "extraction", strict: true, schema: schema }
         }
       end
 

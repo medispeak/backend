@@ -17,10 +17,31 @@ module Llm
     end
 
     def call
+      return inference_configs.first if @function == :inference
+
       assignment = find_assignment
       return Llm::DefaultConfigProvider.call(function: @function) unless assignment
 
       config_for(assignment.ai_model, assignment.options, fallback_model: assignment.fallback_ai_model)
+    end
+
+    # Resolve one assignment only. Recheck identities because an administrator
+    # can rename providers or edit models after the assignment was saved.
+    def inference_configs
+      return [] unless @function == :inference
+
+      assignment = find_assignment
+      return [] unless assignment
+
+      groups = assignment.inference_models.group_by { |model| [ model.ai_provider.name, model.api_model_id ] }
+      eligible = groups.values.filter_map do |matches|
+        model = matches.first
+        model if matches.one? && model.active? && model.ai_provider.active? && model.serves?(:inference)
+      end
+      return [] unless eligible.first == assignment.ai_model
+
+      options = assignment.options.except("inference_model_ids")
+      eligible.map { |model| config_for(model, options) }
     end
 
     private
@@ -41,8 +62,10 @@ module Llm
     # node overrides it.
     def scopes
       result = []
-      result << [ "Page", @page.id ] if @page
-      result << [ "Template", @page.template_id ] if @page&.template_id
+      if @function != :inference && @page
+        result << [ "Page", @page.id ]
+        result << [ "Template", @page.template_id ] if @page.template_id
+      end
       @account&.self_and_ancestors&.each { |account| result << [ "Account", account.id ] }
       result << [ "System", nil ]
       result

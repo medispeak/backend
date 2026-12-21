@@ -81,13 +81,14 @@ A model offered by a provider (`belongs_to :ai_provider`).
 | `accepts_audio`          | Model can take audio input. |
 | `can_transcribe`         | Model exposes audio transcription (ASR). |
 | `can_structure`          | Model can produce structured output. |
+| `supports_vision`        | Enables image inputs for models that support them. Inference always requires `can_structure`. |
 | `supports_json_schema`   | Supports strict `response_format: json_schema`. When true the OpenAI-compatible adapter sends a strict JSON schema; otherwise it relies on plain chat output. |
 | `supports_function_calling` | Supports tool/function calling. |
 | `native_diarization`     | Returns speaker labels natively. |
 
 > The Anthropic adapter has **no audio endpoint** — `#transcribe` raises. Models
-> on an `anthropic` provider must have `can_transcribe: false` and only be used
-> for structuring.
+> on an `anthropic` provider must have `can_transcribe: false`. [Inference](api/inference.md)
+> works for text alone. Vision models can also receive images and handle OCR.
 
 ### `ModelAssignment`
 
@@ -95,9 +96,9 @@ Binds a function to a model at a scope.
 
 | Attribute           | Notes |
 |---------------------|-------|
-| `scope_type`        | `System`, `Account`, or `Page`. |
-| `scope_id`          | The account/page id; **nil for System**. |
-| `function`          | `asr`, `structuring`, or `combined`. |
+| `scope_type`        | `System`, `Account`, `Template`, or `Page`. |
+| `scope_id`          | The account, template or page ID. Leave blank for System. |
+| `function`          | `asr`, `structuring`, `ocr`, or `inference`. |
 | `ai_model`          | The model to use. |
 | `fallback_ai_model` | Optional model used on a transient failure of the primary. |
 | `options`           | JSONB passed to the adapter (e.g. `max_tokens`, `api_version`). |
@@ -108,11 +109,22 @@ Unique on `(scope_type, scope_id, function)`.
 
 ## Resolution order
 
+[Inference](api/inference.md) requires explicit opt-in. It searches only the
+account, its ancestors and System. No environment or fallback model is used.
+The nearest matching assignment supplies the primary model and all permitted
+alternatives. On that assignment, check up to 12 **Additional inference models**.
+The form stores numeric AI Model row IDs in `options`, for example
+`{"inference_model_ids":[12,34]}`.
+See [Confirm the destination](api/inference.md#confirm-the-destination) for
+the model selection contract.
+
+For ASR, structuring and OCR, resolution includes templates and environment defaults.
+
 `Llm::ConfigResolver.call(function:, page:, account:)` finds the most-specific
 assignment:
 
 ```
-Page  ─►  Account  ─►  System  ─►  ENV defaults (DefaultConfigProvider)
+Page  ─►  Template  ─►  Account  ─►  Ancestors  ─►  System  ─►  ENV defaults (DefaultConfigProvider)
 ```
 
 If no `ModelAssignment` matches at any scope, the resolver falls back to
@@ -128,6 +140,7 @@ Default models from `DefaultConfigProvider`:
 
 - `asr` → `whisper-1`
 - `structuring` → `gpt-4o-mini`
+- `ocr` → `gpt-4o-mini`
 
 This is the backward-compatible bootstrap path: with no DB rows and just
 `OPENAI_ACCESS_TOKEN` set, the system behaves like the original OpenAI-only

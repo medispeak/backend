@@ -45,7 +45,32 @@ module Llm
     # capabilities.max_output_tokens (see #ocr_output_ceiling).
     DEFAULT_OUTPUT_CEILING = 4096
 
+    # Admission estimates must include any extra tokens a provider reserves
+    # for reasoning. The compatible and Vertex adapters override this.
+    def output_budget(max_tokens)
+      clamp_ocr_budget(max_tokens)
+    end
+
     private
+
+    # A negative token count would turn a deduction into a credit. Validate
+    # before constructing either a successful result or a billable error.
+    def structure_usage(data, strict:, latency_ms:)
+      return usage_from(data) unless strict && !data.nil?
+
+      if data.is_a?(Hash)
+        keys = %w[input_tokens prompt_tokens output_tokens completion_tokens total_tokens]
+        values = data.slice(*keys).values
+        details = data["completion_tokens_details"]
+        values << details["reasoning_tokens"] if details.is_a?(Hash) && details.key?("reasoning_tokens")
+        if (details.nil? || details.is_a?(Hash)) && values.all? { |v| v.is_a?(Integer) && v >= 0 }
+          usage = usage_from(data)
+          return usage if usage.total_tokens <= 2_147_483_647
+        end
+      end
+
+      raise billed_ocr_error("Invalid usage counts", usage: Llm::Usage.new(estimated: true), latency_ms: latency_ms)
+    end
 
     # Caps an OCR output budget at what THIS model will accept. Applied per
     # adapter (rather than once in OcrStage) because a primary and its fallback
@@ -144,7 +169,9 @@ module Llm
     end
 
     def timeout_error?(err)
-      defined?(Faraday::TimeoutError) && err.is_a?(Faraday::TimeoutError)
+      # The Net::HTTP adapter wraps an open timeout in ConnectionFailed.
+      (defined?(Faraday::TimeoutError) && err.is_a?(Faraday::TimeoutError)) ||
+        (defined?(::Timeout::Error) && err.cause.is_a?(::Timeout::Error))
     end
 
     def monotonic

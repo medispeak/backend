@@ -77,7 +77,8 @@ class AiModelDashboard < Administrate::BaseDashboard
     active: ->(resources) { resources.where(active: true) },
     asr: ->(resources) { resources.for_function("asr") },
     structuring: ->(resources) { resources.for_function("structuring") },
-    ocr: ->(resources) { resources.for_function("ocr") }
+    ocr: ->(resources) { resources.for_function("ocr") },
+    inference: ->(resources) { resources.for_function("inference") }
   }.freeze
 
   # Overwrite this method to customize how ai models are displayed

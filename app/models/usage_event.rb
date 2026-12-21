@@ -7,7 +7,7 @@ class UsageEvent < ApplicationRecord
 
   belongs_to :user, optional: true
 
-  enum :function, { asr: "asr", structuring: "structuring", ocr: "ocr" }
+  enum :function, { asr: "asr", structuring: "structuring", ocr: "ocr", inference: "inference" }
   enum :status, { pending: "pending", finalized: "finalized", failed: "failed" }
 
   validates :function, presence: true

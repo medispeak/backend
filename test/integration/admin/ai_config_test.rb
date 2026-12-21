@@ -46,6 +46,14 @@ module Admin
       vision = create(:ai_model, ai_provider: @provider, display_name: "Seer",
                                  capabilities: { "supports_vision" => true })
 
+      create(:ai_model, ai_provider: @provider, display_name: "Writer", capabilities: { "can_structure" => true })
+
+      get admin_ai_models_path(search: "inference:")
+      assert_response :success
+      assert_includes response.body, "Writer"
+      assert_not_includes response.body, "Seer"
+      assert_not_includes response.body, "Whispery"
+
       get admin_ai_models_path(search: "ocr:")
       assert_response :success
       assert_includes response.body, "Seer"
@@ -72,6 +80,96 @@ module Admin
     test "model_assignments index renders" do
       get admin_model_assignments_path
       assert_response :success
+    end
+
+    test "additional inference checkboxes show provider, API name, and inputs for active inference models only" do
+      flags = { supports_vision: true, can_structure: true }
+      model = create(:ai_model, ai_provider: @provider, api_model_id: "read-v2", display_name: "Reader",
+                     capabilities: flags)
+      writer = create(:ai_model, ai_provider: @provider, api_model_id: "text-v1", capabilities: { can_structure: true })
+      create(:ai_model, capabilities: flags, active: false)
+      create(:ai_model, ai_provider: create(:ai_provider, active: false), capabilities: flags)
+      create(:ai_model, ai_provider: create(:ai_provider, kind: "sarvam"), capabilities: flags)
+      create(:ai_model, capabilities: { supports_vision: true })
+      get new_admin_model_assignment_path
+      assert_response :success
+      assert_select "input[type=checkbox][name='model_assignment[inference_model_ids][]']", count: 2
+      assert_not_includes response.body, @provider.api_key
+      assert_select "label[for='model_assignment_inference_model_ids_#{writer.id}']",
+                    text: "#{@provider.name} · text-v1 · Text only"
+      assert_select "label[for='model_assignment_inference_model_ids_#{model.id}']",
+                    text: "#{@provider.name} · Reader / read-v2 · Text and images"
+    end
+
+    test "inference checkboxes round-trip, retain selection order and preserve unrelated options when cleared" do
+      capabilities = { supports_vision: true, can_structure: true }
+      @model.update!(capabilities: capabilities)
+      extras = create_list(:ai_model, 2, ai_provider: @provider, capabilities: capabilities).reverse
+      ids = extras.map(&:id)
+      options = { "vertex_project" => "my-project" }
+
+      post admin_model_assignments_path, params: {
+        model_assignment: {
+          scope_type: "Account", scope_id: @account.id, function: "inference",
+          ai_model_id: @model.id, fallback_ai_model_id: "", options: options.to_json,
+          inference_model_ids: [ "", *ids.map(&:to_s) ]
+        }
+      }
+      assert_response :redirect
+      row = ModelAssignment.find_by!(scope_type: "Account", scope_id: @account.id, function: "inference")
+      assert_equal options.merge("inference_model_ids" => ids), row.options
+      get edit_admin_model_assignment_path(row)
+      assert_response :success
+      assert_select "input[type=checkbox][checked]" do |checked|
+        assert_equal ids.map(&:to_s), checked.map { |node| node["value"] }
+      end
+      assert_select "textarea[name='model_assignment[options]']" do |textarea|
+        assert_equal options, JSON.parse(textarea.text)
+      end
+      patch admin_model_assignment_path(row), params: { model_assignment: { inference_model_ids: [ "" ] } }
+      assert_response :redirect
+      assert_equal options, row.reload.options
+
+      [ [ @model.id ], [ "#{ids.first}x" ], [ ids.first, ids.first ] ].each do |invalid|
+        patch admin_model_assignment_path(row), params: { model_assignment: { inference_model_ids: invalid } }
+        assert_response :unprocessable_entity
+        assert_equal options, row.reload.options
+      end
+    end
+
+    test "inference model assignments still validate raw options when no checkbox field is submitted" do
+      capabilities = { supports_vision: true, can_structure: true }
+      @model.update!(capabilities: capabilities)
+      extra = create(:ai_model, capabilities: capabilities)
+      row = create(:model_assignment, function: "inference", ai_model: @model)
+      options = { "inference_model_ids" => [ extra.id ] }
+      patch admin_model_assignment_path(row), params: { model_assignment: { options: options.to_json } }
+      assert_response :redirect
+      assert_equal options, row.reload.options
+      patch admin_model_assignment_path(row), params: {
+        model_assignment: { options: { inference_model_ids: [ extra.id.to_s ] }.to_json }
+      }
+      assert_response :unprocessable_entity
+      assert_equal options, row.reload.options
+    end
+
+    test "inference choices never change the options of other assignment functions" do
+      {
+        "asr" => { "asr_mode" => "translate" },
+        "ocr" => { "ocr_mode" => "extract_and_structure" },
+        "structuring" => { "max_tokens" => 1024 }
+      }.each do |function, options|
+        patch admin_model_assignment_path(@assignment), params: {
+          model_assignment: { function: function, options: options.to_json, inference_model_ids: [ "", @model.id ] }
+        }
+        assert_response :redirect
+        assert_equal options, @assignment.reload.options
+        get edit_admin_model_assignment_path(@assignment)
+        assert_response :success
+        assert_select "textarea[name='model_assignment[options]']" do |textarea|
+          assert_equal options, JSON.parse(textarea.text)
+        end
+      end
     end
 
     test "accounts index renders" do
