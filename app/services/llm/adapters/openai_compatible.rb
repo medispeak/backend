@@ -287,10 +287,14 @@ module Llm
         raise Llm::BadResponse, "provider returned unparseable JSON content: #{e.message}"
       end
 
+      def client
+        @client ||= new_client
+      end
+
       # Without the gem's own logging: it prints whole error bodies, and those can
       # quote what a patient said.
-      def client
-        @client ||= OpenAI::Client.new(client_options) do |connection|
+      def new_client
+        OpenAI::Client.new(client_options) do |connection|
           connection.builder.delete(OpenAI::MiddlewareErrors)
         end
       end

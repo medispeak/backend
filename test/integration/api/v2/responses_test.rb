@@ -7,6 +7,7 @@ module Api
       TRANSCRIBE_URL = "https://api.openai.com/v1/audio/transcriptions".freeze
       RESPONSES_URL = "https://api.openai.com/v1/responses".freeze
       CHAT_URL = "https://openrouter.ai/api/v1/chat/completions".freeze
+      VERTEX_URL = "https://asia-south1-aiplatform.googleapis.com/v1/projects/care/locations/asia-south1/endpoints/openapi/chat/completions".freeze
       SARVAM_URL = "https://api.sarvam.ai/speech-to-text".freeze
       MESSAGES_URL = "https://api.anthropic.com/v1/messages".freeze
       TOOL = { name: "press", description: "Press a button", parameters: { type: "object", properties: {} } }.freeze
@@ -247,6 +248,21 @@ module Api
         assert_not_requested @respond
       end
 
+      test "an account token reaches the account's sessions and no other's" do
+        step(token: @api_token.raw_token)
+        assert_response :ok
+        say(token: @api_token.raw_token)
+        assert_response :ok
+
+        stranger = create(:api_token, user: create(:user, account: create(:account))).raw_token
+        [ -> { step(token: stranger) }, -> { say(token: stranger) } ].each do |request|
+          request.call
+          assert_response :not_found
+        end
+        assert_requested @respond, times: 1
+        assert_requested @transcribe, times: 1
+      end
+
       test "a session for something else, or that has expired, is refused" do
         token = session_token
         @session.update!(mode: "consultation")
@@ -304,6 +320,19 @@ module Api
         assert_not_includes log.string + printed, "Ravi"
       end
 
+      test "nor does Vertex AI, which has a client of its own" do
+        provider = create(:ai_provider, name: "Vertex AI", kind: "vertex_ai", base_url: "https://asia-south1-aiplatform.googleapis.com")
+        assign("structuring", "google/gemini", { "supports_function_calling" => true }, provider: provider,
+               options: { "vertex_project" => "care" })
+        Llm::Adapters::VertexAi.any_instance.stubs(:access_token).returns("token")
+        stub_request(:post, VERTEX_URL).to_return(status: 400, body: { error: "bad input: Patient Ravi" }.to_json)
+        printed, = capture_io { step }
+
+        assert_response :bad_gateway
+        assert_requested(:post, VERTEX_URL)
+        assert_not_includes printed, "Ravi"
+      end
+
       test "an answer that was cut short is our cost, not the account's" do
         credit = create(:account_credit, account: @account, balance: 1)
         stub_request(:post, RESPONSES_URL).to_return(json(reply(status: "incomplete")))
@@ -312,6 +341,25 @@ module Api
         assert_response :bad_gateway
         assert_equal [ "failed", 10_000 ], UsageEvent.sole.values_at(:status, :input_tokens)
         assert_equal 1, credit.reload.balance
+      end
+
+      test "an account pays only for the model that stepped in" do
+        credit = create(:account_credit, account: @account, balance: 1)
+        openrouter = create(:ai_provider, name: "OpenRouter", base_url: "https://openrouter.ai/api")
+        create(:model_price, provider: "OpenRouter", model: "llama", input_per_million: 1, output_per_million: 1)
+        assign("structuring", "gpt-4.1-mini", { "supports_function_calling" => true },
+               fallback_ai_model: create(:ai_model, ai_provider: openrouter, api_model_id: "llama",
+                                                    capabilities: { "supports_function_calling" => true }))
+        stub_request(:post, RESPONSES_URL).to_return(json(reply(status: "incomplete")))
+        stub_request(:post, CHAT_URL).to_return(json({
+          choices: [ { message: { content: "Which one?" }, finish_reason: "stop" } ],
+          usage: { prompt_tokens: 1_000, completion_tokens: 0 }
+        }))
+        step
+
+        assert_response :ok
+        assert_equal [ %w[OpenAI failed], %w[OpenRouter finalized] ], UsageEvent.order(:provider).pluck(:provider, :status)
+        assert_in_delta 1 - 0.001, credit.reload.balance, 1e-6
       end
 
       test "what is said and what is on the screen never reach the request log" do

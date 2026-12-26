@@ -11,15 +11,19 @@ post {
 }
 
 body:multipart-form {
-  audio: @file()
+  audio: @file(utterance.wav)
   languages[]: en
 }
 
 docs {
-  Writes out one thing the clinician said, for a session created with
-  `mode: "responses"`.
+  Writes out one thing the clinician said. Create the session with
+  `"mode": "responses"` first.
 
   - 200 — `text`, empty when nothing was said
   - 402 usage_limit_exceeded / insufficient_credit
+  - 404 session_not_found / 410 session_expired
+  - 409 validation_error — the session has another mode
+  - 422 validation_error — no recording, or one that cannot be used
+  - 502 provider_error
   - 503 responses_not_configured
 }

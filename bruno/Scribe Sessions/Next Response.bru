@@ -23,10 +23,14 @@ body:json {
 }
 
 docs {
-  Asks the account's structuring model what a voice assistant does next, for a
-  session created with `mode: "responses"`.
+  Asks the account's structuring model what a voice assistant does next. Create
+  the session with `"mode": "responses"` first.
 
   - 200 — `output`, the items to add to the conversation
   - 402 usage_limit_exceeded / insufficient_credit
+  - 404 session_not_found / 410 session_expired
+  - 409 validation_error — the session has another mode
+  - 422 validation_error — `instructions`, `tools` or `items` cannot be used
+  - 502 provider_error
   - 503 responses_not_configured
 }

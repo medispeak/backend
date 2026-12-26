@@ -46,6 +46,9 @@ docs {
   OCR), `language_hint` (en/hi/ta/auto), `mode` (consultation/dictation),
   `callback_url` (completion webhook).
 
+  For a voice assistant, send only `{ "mode": "responses" }`: it needs no
+  outputs. Then use Write Out Utterance and Next Response.
+
   422 validation_error on blank outputs, unknown type, or bad page_id.
   Sessions expire 24h after creation.
 }
