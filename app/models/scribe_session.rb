@@ -62,7 +62,8 @@ class ScribeSession < ApplicationRecord
   # uploaded lab report / document (vision OCR). Prefixed predicates
   # (modality_audio? / modality_document?) keep the bare audio-ish names free.
   # "pending" is server-managed (SessionBuilder::CLIENT_MODALITIES): a caller
-  # who declares nothing gets it, and #claim_modality fixes it on first upload.
+  # who declares nothing gets it, and #claim_modality fixes it on first upload,
+  # or on the first utterance of a session for responses.
   enum :modality, { pending: "pending", audio: "audio", document: "document" }, prefix: :modality
 
   validates :status, presence: true

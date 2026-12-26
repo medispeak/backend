@@ -26,6 +26,11 @@ class ScribeSessionsController < ApplicationController
     # interpolated).
     sessions = sessions.where(status: status_filter) if status_filter
     sessions = sessions.where(modality: modality_filter) if modality_filter
+    # A session for responses shows neither a status nor a pending source (see
+    # UiHelper), so it matches neither. Legacy rows have no mode.
+    if status_filter || modality_filter == "pending"
+      sessions = sessions.where("scribe_sessions.mode IS DISTINCT FROM 'responses'")
+    end
 
     @pagy, @scribe_sessions = paginate(sessions)
   end

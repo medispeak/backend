@@ -23,6 +23,7 @@ module Responses
     end
 
     def perform
+      @session.claim_modality("audio")
       with_named_copy do |file|
         Llm::Caller.transcribe(
           config, file, language: language, mode: config.responses_asr_mode, audio_seconds: audio_seconds

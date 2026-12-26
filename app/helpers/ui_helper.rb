@@ -38,6 +38,18 @@ module UiHelper
     tag.span(status.to_s.humanize, class: "badge #{map.fetch(status.to_s, 'badge-neutral')}")
   end
 
+  # A session for responses is never committed, so its status stays "created" and
+  # says nothing.
+  def session_badge(session)
+    session.responses? ? tag.span("—", class: "text-gray-400") : status_badge(session.status)
+  end
+
+  # What a session is made from. Nil for responses to text alone, which wait for
+  # no upload.
+  def session_source(session)
+    session.modality.to_s.humanize unless session.responses? && session.modality_pending?
+  end
+
   # Costs are shown to the cent for totals and to six places on a single event,
   # because a single provider call can legitimately cost a fraction of a cent.
   def format_cost(amount, precision: 2)

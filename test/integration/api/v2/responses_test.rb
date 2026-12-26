@@ -77,6 +77,15 @@ module Api
         assert_equal({ "text" => "Pulse 84." }, response.parsed_body)
       end
 
+      test "the first utterance makes the session one of audio" do
+        @session.update!(modality: "pending")
+        step
+        assert_predicate @session.reload, :modality_pending?
+
+        say
+        assert_predicate @session.reload, :modality_audio?
+      end
+
       test "a recording that is missing, too long or not audio is refused before it is sent on" do
         utterance({})
         assert_refused
@@ -259,8 +268,11 @@ module Api
         assert_equal 0, ActiveStorage::Blob.count
         assert @session.reload.modality_pending?
 
-        post "/api/v2/scribe_sessions/#{@session.id}/commit", headers: headers(session_token)
-        assert_response :unprocessable_entity
+        2.times do
+          post "/api/v2/scribe_sessions/#{@session.id}/commit", headers: headers(session_token)
+          assert_response :unprocessable_entity
+          say
+        end
       end
 
       test "each half needs a model that can do it" do

@@ -60,6 +60,17 @@ class DashboardControllerTest < ActionDispatch::IntegrationTest
     assert_select ".badge", text: "Completed"
   end
 
+  test "lists a session for responses without a status" do
+    create(:scribe_session, account: @account, user: @user, mode: "responses", modality: "pending")
+
+    sign_in(@user)
+    get root_path
+
+    assert_select "tbody tr", count: 1
+    assert_select "tbody .badge", count: 0
+    assert_no_match(/Pending/, response.body)
+  end
+
   test "shows at most the eight most recent consultations" do
     sessions = 10.times.map do |i|
       create(:scribe_session, account: @account, user: @user, created_at: i.minutes.ago)
