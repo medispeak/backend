@@ -559,12 +559,24 @@ module Api
       # upload is actually stored — deciding here would let a refused upload fix
       # the modality of a session that never received a byte.
       def reject_wrong_modality(session, expected)
+        return reject_upload_for_responses if session.responses?
         return false if session.modality_pending?
         return false if session.modality == expected
 
         render_error(
           code: "validation_error",
           message: "this endpoint requires a #{expected} session (modality is #{session.modality})",
+          status: :conflict
+        )
+        true
+      end
+
+      # What a voice assistant hears is not kept (see Responses). With nothing
+      # uploaded, such a session cannot be committed either.
+      def reject_upload_for_responses
+        render_error(
+          code: "validation_error",
+          message: "a session for responses takes no uploads",
           status: :conflict
         )
         true

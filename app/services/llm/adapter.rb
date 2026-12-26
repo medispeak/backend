@@ -41,6 +41,9 @@ module Llm
     # OpenAI family's "content_filter". Distinct from truncation — a bigger
     # budget will not help, and Llm::Caller does not fall back on a refusal.
     OCR_REFUSED = %w[refusal content_filter].freeze
+    # OCR_COMPLETE for a step of a conversation, which can also end in a call.
+    # Not every provider says so when it does.
+    CONVERSE_COMPLETE = %w[stop end_turn tool_calls tool_use completed].freeze
 
     # The largest completion an adapter's models are assumed to accept when the
     # model itself does not say. Providers reject — with a 400, before doing any
@@ -114,6 +117,15 @@ module Llm
         "the document was too long for the model's output budget",
         usage: usage, latency_ms: latency_ms
       )
+    end
+
+    # The same rule for a step of a conversation. `attempt` is what the ledger
+    # needs to know about it.
+    def guard_converse_completion!(finish_reason, **attempt)
+      return if CONVERSE_COMPLETE.include?(finish_reason)
+
+      error = OCR_REFUSED.include?(finish_reason) ? Llm::Refused : Llm::BadResponse
+      raise error.new("model did not complete (finish_reason=#{finish_reason})", **attempt)
     end
 
     # A BadResponse for a 200 the provider will bill us for but that we cannot

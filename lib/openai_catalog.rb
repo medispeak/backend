@@ -73,8 +73,8 @@ module OpenaiCatalog
     MODELS.each do |api_model_id, attrs|
       next unless attrs[:cached_input_per_million]
 
-      ModelPrice.where(provider: PROVIDER_NAME, model: api_model_id, cached_input_per_million: nil,
-                       input_per_million: attrs[:input_per_million])
+      ModelPrice.where(provider: PROVIDER_NAME, model: api_model_id, currency: "USD", cached_input_per_million: nil,
+                       **attrs.slice(:input_per_million, :output_per_million))
                 .update_all(cached_input_per_million: attrs[:cached_input_per_million])
     end
   end

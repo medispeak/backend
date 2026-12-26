@@ -31,9 +31,11 @@ The code lives in `app/services/metering/` plus the `UsageEvent`,
 | `status`                   | `pending`, `finalized`, or `failed` (recorded as `finalized` by default). |
 
 One usage event corresponds to one physical attempt. With a fallback, the
-primary and the fallback attempt each produce their own event. A primary that
-consumed tokens but returned a bad/truncated response is still recorded and
-billed.
+primary and the fallback attempt each produce their own event. When reading a
+document or answering a voice assistant, a primary that consumed tokens but
+returned a truncated response or a refusal is still recorded, as `failed`, but not
+deducted from the account's credit. Notes made from speech do not record such an
+attempt.
 
 `UsageRecorder` is defensive: a `nil` usage block does not raise — tokens/audio
 default to zero and `PriceBook` returns zero cost rather than failing.
@@ -67,7 +69,9 @@ given time (`ModelPrice.current(at)` / `AudioModelPrice.current(at)`):
 
 A **voice assistant** ([Responses](api/v2.md#responses)) records one `asr` event
 for each utterance and one `structuring` event for each step, under its session.
-They are deducted as they happen, because the session never commits.
+They are deducted as they happen, because the session never commits. A step that
+the model refused or broke off adds a `failed` event of its own, which is not
+deducted.
 
 A `combined` event carries both audio and token cost. Costs are rounded to 6
 decimal places. **A missing price row yields zero cost** (graceful degradation —

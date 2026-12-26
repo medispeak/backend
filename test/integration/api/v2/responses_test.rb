@@ -206,11 +206,34 @@ module Api
         end
       end
 
+      test "a turn can end without a word" do
+        assign_with_fallback
+        stub_request(:post, RESPONSES_URL).to_return(json(reply))
+        step(items: [ *SAID, CALL, output_of(CALL) ])
+
+        assert_response :ok
+        assert_equal [], response.parsed_body["output"]
+        assert_not_requested :post, CHAT_URL
+      end
+
+      test "arguments that the model got wrong do not end the conversation" do
+        provider = create(:ai_provider, name: "Anthropic", kind: "anthropic", base_url: "https://api.anthropic.com")
+        assign("structuring", "claude", { "supports_function_calling" => true }, provider: provider)
+        stub_request(:post, MESSAGES_URL).to_return(json({ stop_reason: "end_turn", content: [], usage: {} }))
+        [ "{", "[]", "" ].each do |broken|
+          WebMock.reset_executed_requests!
+          step(items: [ *SAID, CALL.merge(arguments: broken), output_of(CALL) ])
+
+          assert_response :ok
+          assert_requested(:post, MESSAGES_URL) { |request| JSON.parse(request.body).dig("messages", 1, "content", 0, "input") == {} }
+        end
+      end
+
       test "bad input is refused before the provider is contacted" do
         [
           { items: nil }, { items: [] }, { items: "Open vitals" }, { items: [ { type: "mcp_call" } ] },
           { items: SAID * 501 }, { items: [ { type: "function_call_output", call_id: "a", output: "x" * 400_001 } ] },
-          { tools: [ { name: "Bad Name" } ] }, { instructions: "x" * 20_001 }
+          { tools: [ TOOL.merge(name: "Bad Name") ] }, { tools: [ TOOL.merge(name: true) ] }, { instructions: "x" * 20_001 }
         ].each do |bad|
           step(**bad)
           assert_refused(bad.keys)
@@ -225,6 +248,19 @@ module Api
 
         assert_response :created
         assert_equal "responses", response.parsed_body["mode"]
+      end
+
+      test "nothing can be uploaded to its session, so nothing is kept or committed" do
+        @session.update!(modality: "pending")
+        { "audio" => :audio, "audio/chunks" => :chunk, "audio/segments" => :segment, "documents" => :document }.each do |path, file|
+          post "/api/v2/scribe_sessions/#{@session.id}/#{path}", params: { file => recording, seq: 0 }, headers: headers(session_token)
+          assert_response :conflict, path
+        end
+        assert_equal 0, ActiveStorage::Blob.count
+        assert @session.reload.modality_pending?
+
+        post "/api/v2/scribe_sessions/#{@session.id}/commit", headers: headers(session_token)
+        assert_response :unprocessable_entity
       end
 
       test "each half needs a model that can do it" do
@@ -345,11 +381,8 @@ module Api
 
       test "an account pays only for the model that stepped in" do
         credit = create(:account_credit, account: @account, balance: 1)
-        openrouter = create(:ai_provider, name: "OpenRouter", base_url: "https://openrouter.ai/api")
         create(:model_price, provider: "OpenRouter", model: "llama", input_per_million: 1, output_per_million: 1)
-        assign("structuring", "gpt-4.1-mini", { "supports_function_calling" => true },
-               fallback_ai_model: create(:ai_model, ai_provider: openrouter, api_model_id: "llama",
-                                                    capabilities: { "supports_function_calling" => true }))
+        assign_with_fallback
         stub_request(:post, RESPONSES_URL).to_return(json(reply(status: "incomplete")))
         stub_request(:post, CHAT_URL).to_return(json({
           choices: [ { message: { content: "Which one?" }, finish_reason: "stop" } ],
@@ -360,6 +393,40 @@ module Api
         assert_response :ok
         assert_equal [ %w[OpenAI failed], %w[OpenRouter finalized] ], UsageEvent.order(:provider).pluck(:provider, :status)
         assert_in_delta 1 - 0.001, credit.reload.balance, 1e-6
+      end
+
+      test "no other model is asked what one has refused" do
+        assign_with_fallback
+        [
+          reply({ type: "message", content: [ { type: "refusal", refusal: "I can't help with that." } ] }),
+          reply(status: "incomplete").merge(incomplete_details: { reason: "content_filter" })
+        ].each do |refusal|
+          stub_request(:post, RESPONSES_URL).to_return(json(refusal))
+          assert_difference("UsageEvent.failed.count") { step }
+          assert_response :bad_gateway
+        end
+        assert_not_requested :post, CHAT_URL
+      end
+
+      test "a refusal is told apart with every provider" do
+        openrouter = create(:ai_provider, name: "OpenRouter", base_url: "https://openrouter.ai/api")
+        anthropic = create(:ai_provider, name: "Anthropic", kind: "anthropic", base_url: "https://api.anthropic.com")
+        {
+          [ openrouter, CHAT_URL ] => [
+            { choices: [ { message: { content: "" }, finish_reason: "content_filter" } ] },
+            { choices: [ { message: { refusal: "I can't help with that." }, finish_reason: "stop" } ] }
+          ],
+          [ anthropic, MESSAGES_URL ] => [ { stop_reason: "refusal", content: [] } ]
+        }.each do |(provider, url), refusals|
+          assign("structuring", "model", { "supports_function_calling" => true }, provider: provider)
+          config = Llm::ConfigResolver.call(function: :structuring, account: @account)
+          refusals.each do |refusal|
+            stub_request(:post, url).to_return(json(refusal))
+            assert_raises(Llm::Refused) do
+              Llm::Caller.converse(config, instructions: "", conversation: Llm::Conversation.new(SAID.map(&:deep_stringify_keys)), tools: [])
+            end
+          end
+        end
       end
 
       test "what is said and what is on the screen never reach the request log" do
@@ -374,6 +441,14 @@ module Api
         ModelAssignment.where(function: function).destroy_all
         create(:model_assignment, function: function, **attributes,
                                   ai_model: create(:ai_model, ai_provider: provider, api_model_id: model, capabilities: capabilities))
+      end
+
+      # OpenAI first, then a model that is reached through CHAT_URL.
+      def assign_with_fallback
+        openrouter = create(:ai_provider, name: "OpenRouter", base_url: "https://openrouter.ai/api")
+        assign("structuring", "gpt-4.1-mini", { "supports_function_calling" => true },
+               fallback_ai_model: create(:ai_model, ai_provider: openrouter, api_model_id: "llama",
+                                                    capabilities: { "supports_function_calling" => true }))
       end
 
       def session_token(session = @session)

@@ -69,8 +69,10 @@ class OpenaiCatalogTest < ActiveSupport::TestCase
     OpenaiCatalog.provision_cached_input_prices!
     assert_equal 0.02, price.reload.cached_input_per_million
 
-    price.update!(cached_input_per_million: nil, input_per_million: 0.2)
-    OpenaiCatalog.provision_cached_input_prices!
-    assert_nil price.reload.cached_input_per_million
+    [ { input_per_million: 0.2 }, { output_per_million: 0.6 }, { currency: "EUR" } ].each do |change|
+      own = price.dup.tap { |row| row.update!(cached_input_per_million: nil, **change) }
+      OpenaiCatalog.provision_cached_input_prices!
+      assert_nil own.reload.cached_input_per_million, change
+    end
   end
 end

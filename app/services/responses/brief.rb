@@ -39,8 +39,8 @@ module Responses
     end
 
     def function?(tool)
-      tool.is_a?(Hash) && tool["name"].to_s.match?(/\A[a-z][a-z0-9_]{0,63}\z/) &&
-        tool["description"].is_a?(String) && tool["parameters"].is_a?(Hash)
+      tool.is_a?(Hash) && tool.values_at("name", "description").all?(String) &&
+        tool["name"].match?(/\A[a-z][a-z0-9_]{0,63}\z/) && tool["parameters"].is_a?(Hash)
     end
   end
 end

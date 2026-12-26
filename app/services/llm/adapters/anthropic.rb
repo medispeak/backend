@@ -71,9 +71,7 @@ module Llm
           model: config.api_model_id, provider: config.provider_name || config.provider_kind.to_s,
           usage: usage_from(resp["usage"]), latency_ms: elapsed_ms(started)
         }
-        unless CONVERSE_COMPLETE.include?(resp["stop_reason"])
-          raise Llm::BadResponse.new("model did not complete (stop_reason=#{resp['stop_reason']})", **attempt)
-        end
+        guard_converse_completion!(resp["stop_reason"], **attempt)
 
         said, called = resp["content"].partition { |block| block["type"] != "tool_use" }
         Llm::Result.new(
@@ -128,8 +126,6 @@ module Llm
         raise map_transport_error(e)
       end
 
-      CONVERSE_COMPLETE = %w[end_turn tool_use].freeze
-
       private
 
       # Anthropic knows no system message in the middle of a conversation, so what
@@ -146,8 +142,11 @@ module Llm
         [ { role: "assistant", content: said + called }, { role: "user", content: results } ]
       end
 
+      # Models do write broken arguments now and then. The client has told the
+      # model so in the result, and Anthropic takes nothing but an object here.
       def tool_input(arguments)
-        JSON.parse(arguments.presence || "{}")
+        input = JSON.parse(arguments)
+        input.is_a?(Hash) ? input : {}
       rescue JSON::ParserError
         {}
       end

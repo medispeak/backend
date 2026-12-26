@@ -353,17 +353,19 @@ spoken, which suits an English screen, and leaves the account's notes in the
 spoken language (`asr_mode`). Give it a fallback that can translate as well:
 
 ```ruby
-ModelAssignment.find_by!(scope_type: "System", function: "asr").update!(
+asr = ModelAssignment.find_by!(scope_type: "System", function: "asr")
+asr.update!(
   ai_model: AiModel.find_by!(api_model_id: "saaras:v4"),
   fallback_ai_model: AiModel.find_by!(api_model_id: "whisper-1"),
-  options: { "responses_asr_mode" => "translate" }
+  options: asr.options.merge("responses_asr_mode" => "translate")
 )
 ```
 
 A web thread waits while the provider works: about a second for each step with
-the models above, and at most 20 seconds, twice with a fallback. Puma has 3
-threads unless `RAILS_MAX_THREADS` says otherwise, so raise that, which raises the
-database pool too, before many people talk at once.
+the models above. The request to the model times out after 20 seconds, and so does
+the one to the fallback. On Vertex AI, getting a new access token about once an
+hour comes on top. Puma has 3 threads unless `RAILS_MAX_THREADS` says otherwise, so
+raise that, which raises the database pool too, before many people talk at once.
 
 Sarvam keeps recordings until its workspace is told otherwise. Set its retention
 to zero days before using it with patients.

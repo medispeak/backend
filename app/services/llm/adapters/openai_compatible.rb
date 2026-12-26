@@ -124,9 +124,7 @@ module Llm
           model: config.api_model_id, provider: config.provider_name || config.provider_kind.to_s,
           usage: usage_from(response["usage"]), latency_ms: elapsed_ms(started)
         }
-        unless CONVERSE_COMPLETE.include?(reply[:finish_reason])
-          raise Llm::BadResponse.new("model did not complete (finish_reason=#{reply[:finish_reason]})", **attempt)
-        end
+        guard_converse_completion!(reply[:finish_reason], **attempt)
 
         Llm::Result.new(**attempt, **reply, raw: response)
       rescue Faraday::Error => e
@@ -136,8 +134,6 @@ module Llm
       # Someone waits for each step, so a model that can think keeps it short,
       # however long it may take over a document.
       BRIEF = "low".freeze
-      # Not every provider says "tool_calls" when the model calls a function.
-      CONVERSE_COMPLETE = %w[stop tool_calls completed].freeze
 
       OPENAI_HOST = "api.openai.com".freeze
       # The gpt-4o family — including the default OCR model, gpt-4o-mini — caps
@@ -198,10 +194,13 @@ module Llm
 
       def reply_of_responses(response)
         output = Array(response["output"])
-        texts = output.flat_map { |item| Array(item["content"]).filter_map { |part| part["text"] if part["type"] == "output_text" } }
+        parts = output.flat_map { |item| Array(item["content"]) }
+        texts = parts.filter_map { |part| part["text"] if part["type"] == "output_text" }
         calls = output.select { |item| item["type"] == "function_call" }
+        # A refusal counts as completed there.
+        refusal = "refusal" if parts.any? { |part| part["type"] == "refusal" }
         {
-          finish_reason: response["status"], text: texts.join("\n"),
+          finish_reason: refusal || response.dig("incomplete_details", "reason") || response["status"], text: texts.join("\n"),
           tool_calls: calls.map { |call| call.slice("type", "call_id", "name", "arguments").symbolize_keys }
         }
       end
@@ -226,8 +225,9 @@ module Llm
 
       def reply_of_chat(response)
         choice = response.dig("choices", 0) || {}
+        refusal = "refusal" if choice.dig("message", "refusal").present?
         {
-          finish_reason: choice["finish_reason"], text: choice.dig("message", "content"),
+          finish_reason: refusal || choice["finish_reason"], text: choice.dig("message", "content"),
           tool_calls: Array(choice.dig("message", "tool_calls")).map { |call| function_call(call) }
         }
       end
