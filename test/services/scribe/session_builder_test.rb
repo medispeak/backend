@@ -57,6 +57,13 @@ module Scribe
       assert_equal "outputs must be a non-empty array", result.error[:message]
     end
 
+    test "a voice assistant's session needs no outputs" do
+      result = build(outputs: [], mode: "responses")
+      assert result.success?
+      assert_predicate result.session, :responses?
+      assert_empty result.session.scribe_outputs
+    end
+
     test "rejects an unknown output type" do
       result = build(outputs: [ { type: "summary" } ])
 

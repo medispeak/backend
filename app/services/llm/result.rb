@@ -21,6 +21,8 @@ module Llm
     # recovered call does not hide the cost of the attempt it recovered from.
     # Always an Array — nil-safe via #discarded.
     :discarded_attempts,
+    # What the model wants to call, set by converse, as function_call items.
+    :tool_calls,
     keyword_init: true
   ) do
     def discarded

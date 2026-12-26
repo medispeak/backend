@@ -27,6 +27,12 @@ module Llm
       raise Llm::BadResponse, "#{self.class.name.demodulize} does not support document OCR"
     end
 
+    # The model's next move in a Llm::Conversation in which it may call `tools`:
+    # Result#tool_calls, as function_call items, and Result#text.
+    def converse(instructions:, conversation:, tools:)
+      raise Llm::BadResponse, "#{self.class.name.demodulize} does not support function calling"
+    end
+
     # finish_reasons meaning the model stopped because it was DONE. Anthropic
     # says "end_turn", OpenAI says "stop"; anything else ("max_tokens",
     # "length", a refusal) means the output is partial.

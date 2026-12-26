@@ -92,6 +92,8 @@ module Scribe
 
     # Returns an error message string, or nil when all outputs are valid.
     def validate_outputs
+      # A voice assistant's session is never committed, so nothing comes out of it.
+      return if outputs.empty? && mode.to_s == "responses"
       return "outputs must be a non-empty array" if outputs.blank?
 
       outputs.each do |output|

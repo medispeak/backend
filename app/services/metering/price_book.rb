@@ -14,6 +14,7 @@ module Metering
         function = function.to_sym
         total = BigDecimal(0)
         unit_price_input = nil
+        unit_price_cached_input = nil
         unit_price_output = nil
         unit_price_audio_min = nil
         unit_price_page = nil
@@ -32,6 +33,7 @@ module Metering
           token_price = ModelPrice.current(at).find_by(provider: provider, model: model)
           if token_price
             unit_price_input = token_price.input_per_million
+            unit_price_cached_input = token_price.cached_input_per_million || unit_price_input
             unit_price_output = token_price.output_per_million
             currency = token_price.currency || currency
             total += token_cost(usage, token_price)
@@ -51,6 +53,7 @@ module Metering
           cost: total.round(ROUNDING),
           currency: currency,
           unit_price_input: unit_price_input,
+          unit_price_cached_input: unit_price_cached_input,
           unit_price_output: unit_price_output,
           unit_price_audio_min: unit_price_audio_min,
           unit_price_page: unit_price_page
@@ -80,9 +83,14 @@ module Metering
       end
 
       def token_cost(usage, price)
-        per_million = BigDecimal(1_000_000)
-        (usage&.input_tokens.to_i / per_million * price.input_per_million.to_d) +
-          (usage&.output_tokens.to_i / per_million * price.output_per_million.to_d)
+        return BigDecimal(0) unless usage
+
+        cached = usage.cached_input_tokens
+        [
+          [ usage.input_tokens - cached, price.input_per_million ],
+          [ cached, price.cached_input_per_million || price.input_per_million ],
+          [ usage.output_tokens, price.output_per_million ]
+        ].sum { |tokens, rate| tokens / BigDecimal(1_000_000) * rate.to_d }
       end
     end
   end

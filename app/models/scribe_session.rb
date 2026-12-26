@@ -54,8 +54,9 @@ class ScribeSession < ApplicationRecord
   }
 
   # mode default is "consultation" (set at the column level). validate: false
-  # keeps unknown/legacy modes from raising on read.
-  enum :mode, { dictation: "dictation", consultation: "consultation" }, validate: false
+  # keeps unknown/legacy modes from raising on read. A "responses" session is a
+  # voice assistant's (see Responses): it is metered, but never committed.
+  enum :mode, { dictation: "dictation", consultation: "consultation", responses: "responses" }, validate: false
 
   # What kind of source this session ingests: recorded audio (ASR) or an
   # uploaded lab report / document (vision OCR). Prefixed predicates

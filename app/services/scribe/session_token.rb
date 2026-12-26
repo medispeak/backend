@@ -5,12 +5,12 @@ module Scribe
   module SessionToken
     PREFIX = "mss_"
     # The routes a scoped token may reach. Nothing reads this claim yet — the
-    # actual boundary is `sid`, enforced in ScribeSessionsController#find_session,
+    # actual boundary is `sid`, enforced in SessionScoped#find_session,
     # plus `require_account_token!` on the account-wide actions. It is listed
     # honestly all the same: a document session's client uploads to /documents,
     # and a scope that said "audio" while permitting documents would be a trap
     # for whoever implements enforcement.
-    SCOPE = %w[audio document read].freeze
+    SCOPE = %w[audio document read responses].freeze
     DEFAULT_TTL = 15.minutes
 
     module_function

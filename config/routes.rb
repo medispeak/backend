@@ -98,6 +98,9 @@ Rails.application.routes.draw do
           post "audio/segments", to: "scribe_sessions#audio_segments"
           get "audio/status", to: "scribe_sessions#audio_status"
         end
+
+        resources :responses, only: [ :create ]
+        post "responses/utterances", to: "responses#utterance"
       end
 
       get :config, to: "config#show"

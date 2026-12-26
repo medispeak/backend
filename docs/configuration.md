@@ -339,6 +339,41 @@ ModelAssignment.create!(scope_type: "System", function: "asr", ai_model: transcr
   derived from the reported audio tokens (25 per second). Token counts are kept
   on the usage event.
 
+### Responses
+
+A voice assistant ([API](api/v2.md#responses)) needs no assignment of its own. It
+uses the account's `asr` model (`can_transcribe`) and `structuring` model
+(`supports_function_calling`). The clinician waits for each step, so assign a
+fast structuring model. One with a `reasoning_effort` is asked to think only
+briefly here, whatever it is set to. `gpt-6-luna` does well.
+
+For speech, `saaras:v4` from Sarvam is quick and knows the Indian languages. The
+option `responses_asr_mode: "translate"` hands the assistant English whatever was
+spoken, which suits an English screen, and leaves the account's notes in the
+spoken language (`asr_mode`). Give it a fallback that can translate as well:
+
+```ruby
+ModelAssignment.find_by!(scope_type: "System", function: "asr").update!(
+  ai_model: AiModel.find_by!(api_model_id: "saaras:v4"),
+  fallback_ai_model: AiModel.find_by!(api_model_id: "whisper-1"),
+  options: { "responses_asr_mode" => "translate" }
+)
+```
+
+A web thread waits while the provider works: about a second for each step with
+the models above, and at most 20 seconds, twice with a fallback. Puma has 3
+threads unless `RAILS_MAX_THREADS` says otherwise, so raise that, which raises the
+database pool too, before many people talk at once.
+
+Sarvam keeps recordings until its workspace is told otherwise. Set its retention
+to zero days before using it with patients.
+
+On OpenAI, steps go through its Responses API with `store: false`, because its
+newer models call functions only there. Other OpenAI-compatible providers get
+chat completions, and Anthropic its Messages API. Speech and whatever screen text
+the client shares go to the provider, so check its processing regions before
+using this with patient data.
+
 ### Important constraints
 
 - **OpenRouter is chat-only — no audio.** Use it (or Anthropic) only for the

@@ -116,6 +116,29 @@ module Llm
         raise map_transport_error(e)
       end
 
+      def converse(instructions:, conversation:, tools:)
+        started = monotonic
+        response = openai? ? respond(instructions, conversation, tools) : chat_with_tools(instructions, conversation, tools)
+        reply = openai? ? reply_of_responses(response) : reply_of_chat(response)
+        attempt = {
+          model: config.api_model_id, provider: config.provider_name || config.provider_kind.to_s,
+          usage: usage_from(response["usage"]), latency_ms: elapsed_ms(started)
+        }
+        unless CONVERSE_COMPLETE.include?(reply[:finish_reason])
+          raise Llm::BadResponse.new("model did not complete (finish_reason=#{reply[:finish_reason]})", **attempt)
+        end
+
+        Llm::Result.new(**attempt, **reply, raw: response)
+      rescue Faraday::Error => e
+        raise map_transport_error(e)
+      end
+
+      # Someone waits for each step, so a model that can think keeps it short,
+      # however long it may take over a document.
+      BRIEF = "low".freeze
+      # Not every provider says "tool_calls" when the model calls a function.
+      CONVERSE_COMPLETE = %w[stop tool_calls completed].freeze
+
       OPENAI_HOST = "api.openai.com".freeze
       # The gpt-4o family — including the default OCR model, gpt-4o-mini — caps
       # completions at 16,384 tokens and 400s anything above it. gpt-4.1 and the
@@ -128,7 +151,7 @@ module Llm
       private
 
       def chat(params)
-        params[:reasoning_effort] = config.reasoning_effort if config.reasoning_effort
+        params[:reasoning_effort] ||= config.reasoning_effort if config.reasoning_effort
         params[:service_tier] = config.service_tier if config.service_tier
         client.chat(parameters: params)
       end
@@ -149,12 +172,84 @@ module Llm
       # that is universally understood there. Decided by host, not model id,
       # because the same model id can be reached through either kind of endpoint.
       def output_budget_param
-        host = begin
-          URI.parse(config.base_url.to_s).host
-        rescue URI::InvalidURIError
-          nil
+        openai? ? :max_completion_tokens : :max_tokens
+      end
+
+      # Its regional hosts are named eu.api.openai.com and the like.
+      def openai?
+        URI.parse(config.base_url.to_s).host.to_s.end_with?(OPENAI_HOST)
+      rescue URI::InvalidURIError
+        false
+      end
+
+      # OpenAI's newer models call functions only through its Responses API, which
+      # other providers do not have.
+      def respond(instructions, conversation, tools)
+        params = {
+          model: config.api_model_id, instructions: instructions, input: response_items(conversation),
+          tools: tools.map { |tool| { type: "function", strict: false, **tool.symbolize_keys } },
+          # It keeps every response for a month otherwise.
+          store: false,
+          service_tier: config.service_tier
+        }
+        params[:reasoning] = { effort: BRIEF } if config.reasoning_effort
+        client.json_post(path: "/responses", parameters: params.compact)
+      end
+
+      def reply_of_responses(response)
+        output = Array(response["output"])
+        texts = output.flat_map { |item| Array(item["content"]).filter_map { |part| part["text"] if part["type"] == "output_text" } }
+        calls = output.select { |item| item["type"] == "function_call" }
+        {
+          finish_reason: response["status"], text: texts.join("\n"),
+          tool_calls: calls.map { |call| call.slice("type", "call_id", "name", "arguments").symbolize_keys }
+        }
+      end
+
+      def response_items(conversation)
+        conversation.turns.flat_map do |turn|
+          message = { role: turn.role, content: turn.text } if turn.text.present?
+          calls = turn.calls.map do |call|
+            { type: "function_call", call_id: call[:id], **call.slice(:name, :arguments) }
+          end
+          results = turn.results.map { |result| { type: "function_call_output", call_id: result[:id], output: result[:output] } }
+          [ message, *calls, *results ].compact
         end
-        host == OPENAI_HOST ? :max_completion_tokens : :max_tokens
+      end
+
+      def chat_with_tools(instructions, conversation, tools)
+        params = { model: config.api_model_id, messages: chat_messages(instructions, conversation) }
+        params[:tools] = tools.map { |tool| { type: "function", function: tool } } if tools.any?
+        params[:reasoning_effort] = BRIEF if config.reasoning_effort
+        chat(params)
+      end
+
+      def reply_of_chat(response)
+        choice = response.dig("choices", 0) || {}
+        {
+          finish_reason: choice["finish_reason"], text: choice.dig("message", "content"),
+          tool_calls: Array(choice.dig("message", "tool_calls")).map { |call| function_call(call) }
+        }
+      end
+
+      def chat_messages(instructions, conversation)
+        turns = conversation.turns.flat_map do |turn|
+          next [ { role: turn.role, content: turn.text } ] if turn.calls.empty?
+
+          calls = turn.calls.map do |call|
+            { id: call[:id], type: "function", function: call.slice(:name, :arguments) }
+          end
+          results = turn.results.map { |result| { role: "tool", tool_call_id: result[:id], content: result[:output] } }
+          [ { role: "assistant", content: turn.text.presence, tool_calls: calls }, *results ]
+        end
+        [ { role: "system", content: instructions }, *turns ]
+      end
+
+      def function_call(call)
+        {
+          type: "function_call", call_id: call["id"],
+          name: call.dig("function", "name"), arguments: call.dig("function", "arguments").to_s
+        }
       end
 
       # Prepends the source documents to the first user turn, so the model reads
@@ -192,8 +287,12 @@ module Llm
         raise Llm::BadResponse, "provider returned unparseable JSON content: #{e.message}"
       end
 
+      # Without the gem's own logging: it prints whole error bodies, and those can
+      # quote what a patient said.
       def client
-        @client ||= OpenAI::Client.new(client_options)
+        @client ||= OpenAI::Client.new(client_options) do |connection|
+          connection.builder.delete(OpenAI::MiddlewareErrors)
+        end
       end
 
       def client_options
@@ -243,7 +342,8 @@ module Llm
 
         Llm::Usage.new(
           input_tokens: usage["prompt_tokens"] || usage["input_tokens"] || 0,
-          output_tokens: usage["completion_tokens"] || usage["output_tokens"] || 0
+          output_tokens: usage["completion_tokens"] || usage["output_tokens"] || 0,
+          cached_input_tokens: (usage["prompt_tokens_details"] || usage["input_tokens_details"])&.dig("cached_tokens")
         )
       end
     end
