@@ -37,9 +37,18 @@ module Api
         return reject_mode unless @session.responses?
 
         outcome = request_class.new(session: @session, params: params).call
+        after_reply(outcome.later) if outcome.later
         return render(json: outcome.data) if outcome.success?
 
         render_error(**outcome.error, status: ERROR_STATUS.fetch(outcome.error[:code]))
+      end
+
+      # Puma calls these once the answer is out. Other servers have to wait.
+      def after_reply(task)
+        tasks = request.env["rack.after_reply"]
+        return task.call unless tasks
+
+        tasks << -> { Rails.application.executor.wrap(&task) }
       end
 
       def reject_mode

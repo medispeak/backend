@@ -35,11 +35,7 @@
 <% end %>
 
 <% if @scribe_session.responses? %>
-  <div class="card">
-    <%= render "shared/empty_state",
-          title: "This conversation is not saved",
-          body: "Only its usage and cost are recorded, not what was asked or answered." %>
-  </div>
+  <%= render "scribe_sessions/conversation", scribe_session: @scribe_session, entries: @conversation %>
 <% else %>
 <%# Not indented: this branch runs until the Usage section. %>
 <%#

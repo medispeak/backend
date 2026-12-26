@@ -13,11 +13,15 @@ post {
 body:multipart-form {
   audio: @file(utterance.wav)
   languages[]: en
+  turn: 0
 }
 
 docs {
   Writes out one thing the clinician said. Create the session with
   `"mode": "responses"` first.
+
+  `turn` is optional. When an utterance is sent again because the speaker went
+  on, the same number means that only the longest is kept, if anything is.
 
   - 200 — `text`, empty when nothing was said
   - 402 usage_limit_exceeded / insufficient_credit

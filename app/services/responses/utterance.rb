@@ -1,9 +1,10 @@
 module Responses
   # Writes out one thing the clinician said, with the account's transcription
-  # model. The recording is not kept.
+  # model.
   class Utterance < Request
     # A minute of the browser's 16 kHz WAV.
     MAX_AUDIO_BYTES = 2.megabytes
+    TURN = /\A\d{1,9}\z/
 
     private
 
@@ -19,7 +20,9 @@ module Responses
       return "audio file is required" unless audio.respond_to?(:tempfile)
       return "unsupported audio content type: #{audio.content_type}" unless content_type
 
-      "audio must be at most #{MAX_AUDIO_BYTES} bytes" if audio.size > MAX_AUDIO_BYTES
+      return "audio must be at most #{MAX_AUDIO_BYTES} bytes" if audio.size > MAX_AUDIO_BYTES
+
+      "turn must be a whole number" unless @params[:turn].blank? || TURN.match?(@params[:turn].to_s)
     end
 
     def perform
@@ -45,6 +48,43 @@ module Responses
       { text: result.text.to_s.strip }
     end
 
+    def keep(result)
+      text = result.text.to_s.strip
+      return if text.empty?
+
+      segment = @session.transcript_segments.find_or_initialize_by(seq: turn)
+      # Its start was answered after all of it.
+      return if segment.persisted? && segment.duration_seconds.to_f > audio_seconds.to_f
+
+      # A recording of only its start does not go with this text.
+      segment.update!(
+        status: "done", text: text, language: result.language, provider: result.provider, model: result.model,
+        content_type: content_type, duration_seconds: audio_seconds, transcribed_at: Time.current, data: nil
+      )
+      audio.rewind
+      # Read now: the upload is gone once the request is over.
+      file = { io: StringIO.new(audio.read), filename: audio.original_filename, content_type: content_type }
+      @later = -> { store(file, segment) }
+    end
+
+    # Uploading can take as long as writing it out did. Without the recording,
+    # the text is still kept.
+    def store(file, segment)
+      blob = ActiveStorage::Blob.transaction { ActiveStorage::Blob.create_and_upload!(**file) }
+      @session.with_lock do
+        # Since then all of a longer utterance can be there.
+        current = @session.transcript_segments.find_by(id: segment.id, duration_seconds: segment.duration_seconds)
+        current ? current.update!(data: blob) : blob.purge
+      end
+    rescue StandardError => e
+      blob&.purge
+      log_not_kept("recording", e)
+    end
+
+    def turn
+      @params[:turn].presence || (@session.transcript_segments.maximum(:seq) || -1).succ
+    end
+
     def audio
       @params[:audio]
     end
@@ -61,8 +101,10 @@ module Responses
     end
 
     def audio_seconds
-      blob = ActiveStorage::Blob.new(filename: audio.original_filename, content_type: content_type, byte_size: audio.size)
-      Scribe::AudioDuration.for_blob(blob, file: audio.tempfile).seconds
+      @audio_seconds ||= begin
+        blob = ActiveStorage::Blob.new(filename: audio.original_filename, content_type: content_type, byte_size: audio.size)
+        Scribe::AudioDuration.for_blob(blob, file: audio.tempfile).seconds
+      end
     end
   end
 end

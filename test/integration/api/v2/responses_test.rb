@@ -270,9 +270,177 @@ module Api
 
         2.times do
           post "/api/v2/scribe_sessions/#{@session.id}/commit", headers: headers(session_token)
-          assert_response :unprocessable_entity
+          assert_response :conflict
           say
         end
+      end
+
+      # --- What is kept ---------------------------------------------------------
+
+      test "keeps nothing of a conversation unless the account asks for it" do
+        say
+        step
+        assert_response :ok
+        assert_equal [ 0, 0, 0 ], [ ScribeTranscriptSegment, ScribeStep, ActiveStorage::Blob ].map(&:count)
+      end
+
+      test "keeps what was said, with its recording" do
+        keep_conversation
+        say(seconds: 3)
+
+        assert_equal({ "text" => "Open vitals." }, response.parsed_body)
+        segment = @session.transcript_segments.sole
+        assert_equal [ 0, "done", "Open vitals.", 3.0, "audio/wav", "OpenAI", "whisper-1" ],
+                     segment.values_at(:seq, :status, :text, :duration_seconds, :content_type, :provider, :model)
+        assert_equal recording(seconds: 3).read, segment.data.download
+
+        say
+        assert_equal [ 0, 1 ], @session.transcript_segments.order(:seq).pluck(:seq)
+      end
+
+      test "does not keep a recording in which nothing was said" do
+        keep_conversation
+        stub_request(:post, TRANSCRIBE_URL).to_return(json({ text: " " }))
+        say
+
+        assert_equal({ "text" => "" }, response.parsed_body)
+        assert_equal 0, @session.transcript_segments.count
+      end
+
+      # A client can send the start of an utterance at a pause, and all of it
+      # when the speaker went on. The start can be answered last.
+      test "keeps an utterance that is sent again once, at its longest" do
+        keep_conversation
+        stub_request(:post, TRANSCRIBE_URL)
+          .to_return(json({ text: "Open" }), json({ text: "Open vitals." }), json({ text: "Open" }), json({ text: "Save it." }))
+        [ [ 1, 4 ], [ 2, 4 ], [ 1, 4 ], [ 1, 5 ] ].each { |seconds, turn| say(seconds: seconds, turn: turn) }
+
+        kept = @session.transcript_segments.order(:seq)
+        assert_equal [ [ 4, "Open vitals.", 2.0 ], [ 5, "Save it.", 1.0 ] ], kept.pluck(:seq, :text, :duration_seconds)
+        assert_equal recording(seconds: 2).size, kept.first.data.byte_size
+        assert_equal 2, ActiveStorage::Blob.count
+      end
+
+      test "a recording is stored once the answer is out" do
+        keep_conversation
+        say(env: { "rack.after_reply" => later = [] })
+        assert_equal({ "text" => "Open vitals." }, response.parsed_body)
+        segment = @session.transcript_segments.sole
+        assert_not segment.data.attached?
+
+        later.each(&:call)
+        assert_equal recording.read, segment.reload.data.download
+      end
+
+      test "a recording that comes too late is not stored" do
+        keep_conversation
+        later = []
+        [ 1, 2 ].each { |seconds| say(seconds: seconds, turn: 0, env: { "rack.after_reply" => later }) }
+        later.reverse.each(&:call)
+        assert_equal recording(seconds: 2).size, @session.transcript_segments.sole.data.byte_size
+        assert_equal 1, ActiveStorage::Blob.count
+
+        say(turn: 1, env: { "rack.after_reply" => later = [] })
+        @session.transcript_segments.last.destroy!
+        later.each(&:call)
+        assert_equal 1, ActiveStorage::Blob.count
+      end
+
+      test "keeps all that was said when its recording cannot be stored" do
+        keep_conversation
+        stub_request(:post, TRANSCRIBE_URL).to_return(json({ text: "Give ten" }), json({ text: "Give ten, no, five." }))
+        say(seconds: 1, turn: 0)
+        ActiveStorage::Blob.service.stubs(:upload).raises(Errno::ENOSPC)
+        say(seconds: 2, turn: 0)
+
+        assert_equal({ "text" => "Give ten, no, five." }, response.parsed_body)
+        assert_equal [ [ "Give ten, no, five.", 2.0 ] ], @session.transcript_segments.pluck(:text, :duration_seconds)
+        assert_not @session.transcript_segments.sole.data.attached?
+        assert_equal 0, ActiveStorage::Blob.count
+      end
+
+      test "a turn that is not a number is refused" do
+        [ "one", "-1", "99999999999" ].each do |turn|
+          say(turn: turn)
+          assert_refused turn
+        end
+        assert_not_requested @transcribe
+      end
+
+      test "keeps each step, but not what is on the screen" do
+        keep_conversation
+        said = { type: "message", role: "assistant", content: [ { type: "output_text", text: "Which one?" } ] }
+        plain = CALL.merge(call_id: "plain_1", name: "go_back", arguments: "{}")
+        screen = { type: "message", role: "system", content: [ { type: "input_text", text: "The screen now: Asha Rao" } ] }
+        stub_request(:post, RESPONSES_URL).to_return(json(reply(CALL)), json(reply(said)))
+
+        step(instructions: "Asha Rao is open.", items: [ screen, *SAID ])
+        step(items: [ screen, *SAID, CALL, output_of(CALL).merge(output: "Asha Rao, 34", summary: "Pressed Vitals"), plain, output_of(plain) ])
+
+        assert_response :ok
+        assert_equal [
+          [ "press", '{"name":"Vitals"}', "Pressed Vitals" ],
+          [ "go_back", "{}", nil ],
+          [ nil, nil, "Which one?" ]
+        ], @session.steps.order(:id).pluck(:name, :arguments, :text)
+        assert_no_match(/Asha/, @session.steps.to_json)
+        assert_not_requested(:post, RESPONSES_URL) { |request| request.body.include?("Pressed Vitals") }
+      end
+
+      # The client was not to say it: it was written before the call had a result.
+      test "does not keep what is said along with a call" do
+        keep_conversation
+        done = { type: "message", role: "assistant", content: [ { type: "output_text", text: "Done." } ] }
+        stub_request(:post, RESPONSES_URL).to_return(json(reply(done, CALL)))
+        step
+
+        assert_equal [ "press" ], @session.steps.pluck(:name)
+      end
+
+      test "a step that keeps nothing new keeps what is there" do
+        keep_conversation
+        done = [ *SAID, CALL, output_of(CALL).merge(summary: "Pressed Vitals") ]
+        stub_request(:post, RESPONSES_URL).to_return(json(reply(CALL)), json(reply))
+        step
+        2.times { step(items: done) }
+        step(items: [ *SAID, CALL, output_of(CALL) ])
+
+        assert_equal [ "Pressed Vitals" ], @session.steps.pluck(:text)
+      end
+
+      test "a summary that cannot be kept as it is does not hold up the conversation" do
+        keep_conversation
+        [ [ 1, nil ], [ "a" * 10_001, "#{"a" * 9_999}…" ] ].each do |summary, kept|
+          step(items: [ *SAID, CALL, output_of(CALL).merge(summary: summary) ])
+          assert_response :ok
+          assert_equal [ kept ], @session.steps.pluck(:text)
+        end
+      end
+
+      test "the clinician gets the answer when it cannot be kept" do
+        keep_conversation
+        ScribeTranscriptSegment.any_instance.stubs(:save!).raises(ActiveRecord::StatementInvalid, "Open vitals.")
+        ScribeStep.stubs(:upsert_all).raises(ActiveRecord::StatementInvalid, "Open vitals.")
+        log = StringIO.new
+        Rails.stubs(:logger).returns(ActiveSupport::Logger.new(log))
+        say
+        assert_equal({ "text" => "Open vitals." }, response.parsed_body)
+        step
+        assert_equal [ CALL.stringify_keys ], response.parsed_body["output"]
+
+        assert_includes log.string, "asr not kept for session=#{@session.id}: ActiveRecord::StatementInvalid"
+        assert_includes log.string, "structuring not kept for session=#{@session.id}"
+        assert_not_includes log.string, "Open vitals"
+        assert_equal 2, UsageEvent.finalized.count
+      end
+
+      test "what is kept is never committed" do
+        keep_conversation
+        say
+        post "/api/v2/scribe_sessions/#{@session.id}/commit", headers: headers(session_token)
+
+        assert_response :conflict
+        assert_predicate @session.reload, :created?
       end
 
       test "each half needs a model that can do it" do
@@ -455,6 +623,10 @@ module Api
                                   ai_model: create(:ai_model, ai_provider: provider, api_model_id: model, capabilities: capabilities))
       end
 
+      def keep_conversation
+        @account.update!(settings: { keep_conversations: true })
+      end
+
       # OpenAI first, then a model that is reached through CHAT_URL.
       def assign_with_fallback
         openrouter = create(:ai_provider, name: "OpenRouter", base_url: "https://openrouter.ai/api")
@@ -476,12 +648,12 @@ module Api
              params: { instructions: "Help.", tools: [ TOOL ], items: SAID }.merge(params), headers: headers(token), as: :json
       end
 
-      def say(seconds: 1, token: session_token, **params)
-        utterance({ audio: recording(seconds: seconds) }.merge(params), token: token)
+      def say(seconds: 1, token: session_token, env: {}, **params)
+        utterance({ audio: recording(seconds: seconds) }.merge(params), token: token, env: env)
       end
 
-      def utterance(params, token: session_token)
-        post "/api/v2/scribe_sessions/#{@session.id}/responses/utterances", params: params, headers: headers(token)
+      def utterance(params, token: session_token, env: {})
+        post "/api/v2/scribe_sessions/#{@session.id}/responses/utterances", params: params, headers: headers(token), env: env
       end
 
       # Silence, as the browser records it: 16 kHz, 16 bits, one channel.

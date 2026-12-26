@@ -30,6 +30,13 @@ class Account < ApplicationRecord
 
   before_create :ensure_webhook_secret
 
+  # Whether to store what is said to a voice assistant and what it does (see
+  # Responses). Not inherited: an account is recorded only when that was decided
+  # for this account.
+  def keep_conversations?
+    settings.is_a?(Hash) && settings["keep_conversations"] == true
+  end
+
   # Ancestor chain, nearest first (parent, grandparent, ...). An in-Ruby walk:
   # trees are at most MAX_DEPTH deep and tiny, so ≤3 single-row lookups beat
   # any recursive-CTE machinery. Depth-capped so corrupt data degrades to a

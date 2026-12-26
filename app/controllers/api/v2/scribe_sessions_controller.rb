@@ -333,6 +333,7 @@ module Api
         session = find_session
         return unless session
         return if reject_expired(session)
+        return reject_for_responses if session.responses?
 
         # A committable session must have SOME source content, by modality:
         # audio -> a single-shot blob, at least one uploaded chunk, or at least
@@ -559,7 +560,7 @@ module Api
       # upload is actually stored — deciding here would let a refused upload fix
       # the modality of a session that never received a byte.
       def reject_wrong_modality(session, expected)
-        return reject_upload_for_responses if session.responses?
+        return reject_for_responses if session.responses?
         return false if session.modality_pending?
         return false if session.modality == expected
 
@@ -571,12 +572,12 @@ module Api
         true
       end
 
-      # What a voice assistant hears is not kept (see Responses). With nothing
-      # uploaded, such a session cannot be committed either.
-      def reject_upload_for_responses
+      # A voice assistant is answered at once (see Responses): there is nothing to
+      # process, and what is kept of it comes from its own endpoints.
+      def reject_for_responses
         render_error(
           code: "validation_error",
-          message: "a session for responses takes no uploads",
+          message: "a session for responses takes no uploads and is not committed",
           status: :conflict
         )
         true

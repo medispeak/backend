@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_26_170100) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_27_100000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -273,6 +273,16 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_170100) do
 
   add_check_constraint "scribe_sessions", "document_pages >= 0 AND document_pages <= 20", name: "scribe_sessions_document_pages_within_cap", validate: false
 
+  create_table "scribe_steps", force: :cascade do |t|
+    t.text "arguments"
+    t.string "call_id"
+    t.datetime "created_at", null: false
+    t.string "name"
+    t.bigint "scribe_session_id", null: false
+    t.text "text"
+    t.index ["scribe_session_id", "call_id"], name: "index_scribe_steps_on_scribe_session_id_and_call_id", unique: true
+  end
+
   create_table "scribe_transcript_segments", force: :cascade do |t|
     t.integer "attempt", default: 0, null: false
     t.string "content_type"
@@ -415,6 +425,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_170100) do
   add_foreign_key "scribe_audio_chunks", "scribe_sessions"
   add_foreign_key "scribe_outputs", "scribe_sessions"
   add_foreign_key "scribe_sessions", "accounts"
+  add_foreign_key "scribe_steps", "scribe_sessions"
   add_foreign_key "scribe_transcript_segments", "scribe_sessions"
   add_foreign_key "templates", "accounts"
   add_foreign_key "transcripts", "scribe_sessions"

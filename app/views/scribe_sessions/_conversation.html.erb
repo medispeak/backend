@@ -1,0 +1,44 @@
+<%#
+  --- Conversation ----------------------------------------------------------
+  What was said to a voice assistant and what it did about it, for accounts
+  that keep this.
+%>
+<% if entries.any? %>
+  <section class="card" data-conversation>
+    <div class="card-header">
+      <h2 class="text-sm font-semibold text-gray-900">Conversation</h2>
+    </div>
+    <ol class="divide-y divide-gray-100">
+      <% entries.each do |entry| %>
+        <% step = entry.is_a?(ScribeStep) %>
+        <li class="flex items-baseline gap-4 px-4 py-3 text-sm">
+          <time class="num shrink-0 text-xs text-gray-500" datetime="<%= entry.created_at.iso8601 %>">
+            <%= entry.created_at.strftime("%H:%M:%S") %>
+          </time>
+          <span class="w-28 shrink-0 font-medium text-gray-900" data-who>
+            <%= step ? entry.name&.humanize || "Assistant" : "Clinician" %>
+          </span>
+          <% if entry.text.present? %>
+            <span class="min-w-0 whitespace-pre-wrap text-gray-700" data-what><%= entry.text %></span>
+          <% else %>
+            <%# This was asked for. The client may have stopped before it did it. %>
+            <span class="min-w-0 text-gray-500" data-what>
+              <span class="mono break-words text-gray-600"><%= entry.arguments unless entry.arguments == "{}" %></span>
+              No result reported
+            </span>
+          <% end %>
+        </li>
+      <% end %>
+    </ol>
+  </section>
+
+  <% if scribe_session.audio_available? %>
+    <%= render "scribe_sessions/recording", scribe_session: scribe_session %>
+  <% end %>
+<% else %>
+  <div class="card">
+    <%= render "shared/empty_state",
+          title: "Nothing is saved of this conversation",
+          body: "Only its usage and cost are recorded, not what was asked or answered." %>
+  </div>
+<% end %>

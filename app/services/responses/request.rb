@@ -8,7 +8,8 @@ module Responses
     # Somebody waits for the answer, and so does a web thread.
     PATIENCE_SECONDS = 20
 
-    Outcome = Struct.new(:data, :error, keyword_init: true) do
+    # `later` is what nobody has to wait for, if anything.
+    Outcome = Struct.new(:data, :error, :later, keyword_init: true) do
       def success?
         error.nil?
       end
@@ -30,7 +31,8 @@ module Responses
       result = perform
       result.discarded.each { |attempt| meter_failure(attempt) }
       Metering::QuotaGuard.deduct!(meter(result))
-      Outcome.new(data: serialize(result))
+      keep_conversation(result) if @session.account.keep_conversations?
+      Outcome.new(data: serialize(result), later: @later)
     rescue Llm::Error => e
       [ *e.discarded, e ].each { |attempt| meter_failure(attempt) }
       Rails.logger.error("Responses: #{function} failed for session=#{@session.id}: #{e.class}: #{reason(e)}")
@@ -41,6 +43,18 @@ module Responses
 
     def config
       @config ||= Llm::ConfigResolver.call(function: function, account: @session.account).within(PATIENCE_SECONDS)
+    end
+
+    # Whoever waits gets the answer, also when it cannot be kept. The lock orders
+    # requests that keep the same thing.
+    def keep_conversation(result)
+      @session.with_lock { keep(result) }
+    rescue StandardError => e
+      log_not_kept(function, e)
+    end
+
+    def log_not_kept(what, error)
+      Rails.logger.error("Responses: #{what} not kept for session=#{@session.id}: #{error.class}")
     end
 
     # What follows the colon is the provider's, and can quote the conversation.

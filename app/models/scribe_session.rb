@@ -10,6 +10,7 @@ class ScribeSession < ApplicationRecord
   has_many :scribe_outputs, dependent: :destroy
   has_many :audio_chunks, class_name: "ScribeAudioChunk", dependent: :destroy
   has_many :transcript_segments, class_name: "ScribeTranscriptSegment", dependent: :destroy
+  has_many :steps, class_name: "ScribeStep", dependent: :delete_all
   has_one :transcript, dependent: :destroy
   # Metering ledger for this session. Nullify (not destroy) so the immutable
   # usage record survives even if the session is purged; used by the admin view.
