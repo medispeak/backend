@@ -72,13 +72,19 @@ module Responses
     def store(file, segment)
       blob = ActiveStorage::Blob.transaction { ActiveStorage::Blob.create_and_upload!(**file) }
       @session.with_lock do
-        # Since then all of a longer utterance can be there.
-        current = @session.transcript_segments.find_by(id: segment.id, duration_seconds: segment.duration_seconds)
+        # Since then the utterance can have been sent again.
+        current = @session.transcript_segments.find_by(id: segment.id, transcribed_at: segment.transcribed_at)
         current ? current.update!(data: blob) : blob.purge
       end
     rescue StandardError => e
-      blob&.purge
       log_not_kept("recording", e)
+      discard(blob)
+    end
+
+    def discard(blob)
+      blob&.purge
+    rescue StandardError => e
+      Rails.logger.error("Responses: recording #{blob.key} not deleted for session=#{@session.id}: #{e.class}")
     end
 
     def turn

@@ -346,6 +346,29 @@ module Api
         assert_equal 1, ActiveStorage::Blob.count
       end
 
+      test "a recording never goes with the text of another one of the same length" do
+        keep_conversation
+        stub_request(:post, TRANSCRIBE_URL).to_return(json({ text: "Pulse 84" }), json({ text: "Pulse 88" }))
+        later = []
+        %w[first.wav second.wav].each do |name|
+          say(audio: recording(name: name), turn: 0, env: { "rack.after_reply" => later })
+        end
+        later.reverse.each(&:call)
+
+        segment = @session.transcript_segments.sole
+        assert_equal [ "Pulse 88", "second.wav" ], [ segment.text, segment.data.filename.to_s ]
+        assert_equal 1, ActiveStorage::Blob.count
+      end
+
+      test "a recording that can be neither stored nor deleted is only logged" do
+        keep_conversation
+        say(env: { "rack.after_reply" => later = [] })
+        @session.transcript_segments.sole.destroy!
+        ActiveStorage::Blob.service.stubs(:delete).raises(Errno::EIO)
+
+        assert_nothing_raised { later.each(&:call) }
+      end
+
       test "keeps all that was said when its recording cannot be stored" do
         keep_conversation
         stub_request(:post, TRANSCRIBE_URL).to_return(json({ text: "Give ten" }), json({ text: "Give ten, no, five." }))
