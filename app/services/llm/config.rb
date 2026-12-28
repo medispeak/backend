@@ -37,6 +37,12 @@ module Llm
       @api_key_value || (@api_key_resolver && @api_key_resolver.call)
     end
 
+    # A copy for a caller who can't wait as long as a job can. The fallback gets
+    # as much time again.
+    def within(seconds)
+      dup.limit_timeout(seconds)
+    end
+
     def capability?(name)
       !!@capabilities[name.to_sym] || !!@capabilities[name.to_s]
     end
@@ -67,7 +73,14 @@ module Llm
     # Whisper) support :translate, and it always targets English. Any absent or
     # unknown value falls back to the safe :transcribe default.
     def asr_mode
-      (@options[:asr_mode] || @options["asr_mode"]).to_s == "translate" ? :translate : :transcribe
+      mode_of(:asr_mode) || :transcribe
+    end
+
+    # The same for a voice assistant, where options["responses_asr_mode"] comes
+    # first. It works on an English screen, so it can be handed English while the
+    # account's notes stay in the language that was spoken.
+    def responses_asr_mode
+      mode_of(:responses_asr_mode) || asr_mode
     end
 
     # How a document session spends its OCR call:
@@ -85,6 +98,21 @@ module Llm
     def ocr_mode
       value = (@options[:ocr_mode] || @options["ocr_mode"]).to_s
       value == "extract_and_structure" ? :extract_and_structure : :extract
+    end
+
+    protected
+
+    def limit_timeout(seconds)
+      @request_timeout = [ @request_timeout, seconds ].min
+      @fallback = @fallback&.within(seconds)
+      freeze
+    end
+
+    private
+
+    def mode_of(option)
+      value = (@options[option] || @options[option.to_s]).to_s
+      value.to_sym if %w[transcribe translate].include?(value)
     end
   end
 end

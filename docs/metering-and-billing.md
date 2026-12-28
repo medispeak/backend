@@ -22,17 +22,20 @@ The code lives in `app/services/metering/` plus the `UsageEvent`,
 | `function`                 | `asr`, `structuring`, or `combined`. |
 | `provider` / `model`       | From the result. |
 | `input_tokens` / `output_tokens` / `total_tokens` | Token usage (0 for ASR). |
+| `cached_input_tokens`      | The part of `input_tokens` that the provider had seen before. |
 | `audio_seconds`            | Measured audio duration (0 for structuring). |
 | `estimated`                | True when the provider omitted a usage block and usage was estimated. |
-| `unit_price_input` / `unit_price_output` / `unit_price_audio_min` | Snapshotted unit prices used to compute the cost. |
+| `unit_price_input` / `unit_price_cached_input` / `unit_price_output` / `unit_price_audio_min` | Snapshotted unit prices used to compute the cost. |
 | `cost` / `currency`        | The computed cost. |
 | `latency_ms`               | Call latency where available. |
 | `status`                   | `pending`, `finalized`, or `failed` (recorded as `finalized` by default). |
 
 One usage event corresponds to one physical attempt. With a fallback, the
-primary and the fallback attempt each produce their own event. A primary that
-consumed tokens but returned a bad/truncated response is still recorded and
-billed.
+primary and the fallback attempt each produce their own event. When reading a
+document or answering a voice assistant, a primary that consumed tokens but
+returned a truncated response or a refusal is still recorded, as `failed`, but not
+deducted from the account's credit. Notes made from speech do not record such an
+attempt.
 
 `UsageRecorder` is defensive: a `nil` usage block does not raise — tokens/audio
 default to zero and `PriceBook` returns zero cost rather than failing.
@@ -54,12 +57,21 @@ given time (`ModelPrice.current(at)` / `AudioModelPrice.current(at)`):
              + output_tokens/1e6 * output_per_million
   ```
 
+  Of the input, `cached_input_tokens` are billed at `cached_input_per_million`
+  instead. NULL there means the same as other input.
+
 - **`AudioModelPrice`** — per-minute pricing: `price_per_minute`, `currency`,
   `effective_at`, `deprecated_at`. Applied for `asr` and `combined`.
 
   ```
   audio_cost = audio_seconds/60 * price_per_minute
   ```
+
+A **voice assistant** ([Responses](api/v2.md#responses)) records one `asr` event
+for each utterance and one `structuring` event for each step, under its session.
+They are deducted as they happen, because the session never commits. A step that
+the model refused or broke off adds a `failed` event of its own, which is not
+deducted.
 
 A `combined` event carries both audio and token cost. Costs are rounded to 6
 decimal places. **A missing price row yields zero cost** (graceful degradation —

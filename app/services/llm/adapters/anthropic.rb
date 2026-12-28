@@ -58,6 +58,30 @@ module Llm
         raise map_transport_error(e)
       end
 
+      def converse(instructions:, conversation:, tools:)
+        started = monotonic
+        resp = client.post("/v1/messages", {
+          model: config.api_model_id,
+          max_tokens: config.options[:max_tokens] || DEFAULT_MAX_TOKENS,
+          system: instructions.presence,
+          messages: conversation.turns.flat_map { |turn| turn_messages(turn) },
+          tools: tools.map { |tool| tool.except("parameters").merge("input_schema" => tool["parameters"]) }
+        }.compact_blank).body
+        attempt = {
+          model: config.api_model_id, provider: config.provider_name || config.provider_kind.to_s,
+          usage: usage_from(resp["usage"]), latency_ms: elapsed_ms(started)
+        }
+        guard_converse_completion!(resp["stop_reason"], **attempt)
+
+        said, called = resp["content"].partition { |block| block["type"] != "tool_use" }
+        Llm::Result.new(
+          **attempt, text: said.filter_map { |block| block["text"] }.join("\n"), finish_reason: resp["stop_reason"],
+          tool_calls: called.map { |block| function_call(block) }, raw: resp
+        )
+      rescue Faraday::Error => e
+        raise map_transport_error(e)
+      end
+
       # Document OCR via the Messages API with native image / document (PDF)
       # content blocks. Returns the full extracted text as Result#text.
       #
@@ -103,6 +127,33 @@ module Llm
       end
 
       private
+
+      # Anthropic knows no system message in the middle of a conversation, so what
+      # the client tells the model there is marked as not coming from the user.
+      def turn_messages(turn)
+        return [ { role: "user", content: "<system>\n#{turn.text}\n</system>" } ] if turn.role == "system"
+        return [ { role: turn.role, content: turn.text } ] if turn.calls.empty?
+
+        said = turn.text.present? ? [ { type: "text", text: turn.text } ] : []
+        called = turn.calls.map do |call|
+          { type: "tool_use", id: call[:id], name: call[:name], input: tool_input(call[:arguments]) }
+        end
+        results = turn.results.map { |result| { type: "tool_result", tool_use_id: result[:id], content: result[:output] } }
+        [ { role: "assistant", content: said + called }, { role: "user", content: results } ]
+      end
+
+      # Models do write broken arguments now and then. The client has told the
+      # model so in the result, and Anthropic takes nothing but an object here.
+      def tool_input(arguments)
+        input = JSON.parse(arguments)
+        input.is_a?(Hash) ? input : {}
+      rescue JSON::ParserError
+        {}
+      end
+
+      def function_call(block)
+        { type: "function_call", call_id: block["id"], name: block["name"], arguments: block["input"].to_json }
+      end
 
       def document_block(doc)
         source = {

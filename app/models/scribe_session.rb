@@ -10,6 +10,7 @@ class ScribeSession < ApplicationRecord
   has_many :scribe_outputs, dependent: :destroy
   has_many :audio_chunks, class_name: "ScribeAudioChunk", dependent: :destroy
   has_many :transcript_segments, class_name: "ScribeTranscriptSegment", dependent: :destroy
+  has_many :steps, class_name: "ScribeStep", dependent: :delete_all
   has_one :transcript, dependent: :destroy
   # Metering ledger for this session. Nullify (not destroy) so the immutable
   # usage record survives even if the session is purged; used by the admin view.
@@ -54,14 +55,16 @@ class ScribeSession < ApplicationRecord
   }
 
   # mode default is "consultation" (set at the column level). validate: false
-  # keeps unknown/legacy modes from raising on read.
-  enum :mode, { dictation: "dictation", consultation: "consultation" }, validate: false
+  # keeps unknown/legacy modes from raising on read. A "responses" session is a
+  # voice assistant's (see Responses): it is metered, but never committed.
+  enum :mode, { dictation: "dictation", consultation: "consultation", responses: "responses" }, validate: false
 
   # What kind of source this session ingests: recorded audio (ASR) or an
   # uploaded lab report / document (vision OCR). Prefixed predicates
   # (modality_audio? / modality_document?) keep the bare audio-ish names free.
   # "pending" is server-managed (SessionBuilder::CLIENT_MODALITIES): a caller
-  # who declares nothing gets it, and #claim_modality fixes it on first upload.
+  # who declares nothing gets it, and #claim_modality fixes it on first upload,
+  # or on the first utterance of a session for responses.
   enum :modality, { pending: "pending", audio: "audio", document: "document" }, prefix: :modality
 
   validates :status, presence: true

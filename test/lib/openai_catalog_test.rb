@@ -55,4 +55,24 @@ class OpenaiCatalogTest < ActiveSupport::TestCase
     assert_no_difference([ "AiModel.count", "ModelPrice.count" ]) { OpenaiCatalog.provision! }
     assert_equal "custom", AiModel.find_by!(api_model_id: slug).display_name
   end
+
+  test "repeated input gets its own price, and an operator's stays" do
+    create(:ai_provider, name: "OpenAI", base_url: "https://api.openai.com/")
+    OpenaiCatalog.provision!
+    price = ModelPrice.find_by!(model: "gpt-6-luna")
+    assert_nil price.cached_input_per_million
+
+    OpenaiCatalog.provision_cached_input_prices!
+    assert_equal 0.01, price.reload.cached_input_per_million
+
+    price.update!(cached_input_per_million: 0.02)
+    OpenaiCatalog.provision_cached_input_prices!
+    assert_equal 0.02, price.reload.cached_input_per_million
+
+    [ { input_per_million: 0.2 }, { output_per_million: 0.6 }, { currency: "EUR" } ].each do |change|
+      own = price.dup.tap { |row| row.update!(cached_input_per_million: nil, **change) }
+      OpenaiCatalog.provision_cached_input_prices!
+      assert_nil own.reload.cached_input_per_million, change
+    end
+  end
 end

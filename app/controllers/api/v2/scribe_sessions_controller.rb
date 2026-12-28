@@ -3,6 +3,8 @@ require "digest"
 module Api
   module V2
     class ScribeSessionsController < BaseController
+      include SessionScoped
+
       DEFAULT_PAGE_LIMIT = 50
       MAX_PAGE_LIMIT = 100
       # Per-part ceiling for a chunked upload. Deliberately well under the whole-
@@ -331,6 +333,7 @@ module Api
         session = find_session
         return unless session
         return if reject_expired(session)
+        return reject_for_responses if session.responses?
 
         # A committable session must have SOME source content, by modality:
         # audio -> a single-shot blob, at least one uploaded chunk, or at least
@@ -557,12 +560,24 @@ module Api
       # upload is actually stored — deciding here would let a refused upload fix
       # the modality of a session that never received a byte.
       def reject_wrong_modality(session, expected)
+        return reject_for_responses if session.responses?
         return false if session.modality_pending?
         return false if session.modality == expected
 
         render_error(
           code: "validation_error",
           message: "this endpoint requires a #{expected} session (modality is #{session.modality})",
+          status: :conflict
+        )
+        true
+      end
+
+      # A voice assistant is answered at once (see Responses): there is nothing to
+      # process, and what is kept of it comes from its own endpoints.
+      def reject_for_responses
+        render_error(
+          code: "validation_error",
+          message: "a session for responses takes no uploads and is not committed",
           status: :conflict
         )
         true
@@ -720,11 +735,9 @@ module Api
       end
 
       def render_limit_violation(limit_check)
-        violation = limit_check.violation.limit
         render_error(
           code: "usage_limit_exceeded",
-          message: "#{violation.period.capitalize} #{violation.metric} limit reached " \
-                   "for this #{violation.scope == 'per_user' ? 'user' : 'account'}",
+          message: limit_check.violation.limit.reached_message,
           status: :payment_required
         )
       end
@@ -757,13 +770,6 @@ module Api
         (minutes * COMMIT_ESTIMATE_RATE_PER_MINUTE).round(6)
       end
 
-      # Account-scoped session relation. Scopes through belongs_to :account
-      # rather than a has_many on Account so this chunk does not depend on a
-      # model it cannot edit; a cross-account :id therefore 404s.
-      def account_sessions
-        ScribeSession.where(account: current_account)
-      end
-
       # Requested page size, clamped to [1, MAX_PAGE_LIMIT]; defaults to
       # DEFAULT_PAGE_LIMIT when absent or non-positive.
       def page_limit
@@ -779,38 +785,10 @@ module Api
         offset&.positive? ? offset : 0
       end
 
-      # Resolves the target session for show/audio/commit under either credential.
-      # An account token scopes to the account (a foreign :id 404s, unchanged); a
-      # session token can only ever reach the single session its `sid` names.
-      def find_session
-        session =
-          if current_api_token
-            account_sessions.find_by(id: params[:id])
-          elsif current_session_claims && current_session_claims["sid"].to_s == params[:id].to_s
-            ScribeSession.find_by(id: current_session_claims["sid"])
-          end
-        unless session
-          render_error(code: "session_not_found", message: "Scribe session not found", status: :not_found)
-          return nil
-        end
-        session
-      end
-
       # Who a transcript correction is attributed to: the session's clinician,
       # else the token's owner (mirrors Metering::UsageRecorder's attribution).
       def acting_user(session)
         session.user || current_api_token&.user
-      end
-
-      # Renders the shared 410 session_expired envelope and returns true when the
-      # session has passed its expiry, so callers can guard with
-      # `return if reject_expired(session)`. Extracted from the guard originally
-      # inlined in audio/commit and now shared with audio_chunks.
-      def reject_expired(session)
-        return false unless session.expired?
-
-        render_error(code: "session_expired", message: "Scribe session has expired", status: :gone)
-        true
       end
 
       # Browser MediaRecorder sends content-types like "audio/webm;codecs=opus".

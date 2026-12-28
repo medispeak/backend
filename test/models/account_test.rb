@@ -31,6 +31,13 @@ class AccountTest < ActiveSupport::TestCase
     assert_includes bad.errors[:settings], "must be a JSON object"
   end
 
+  test "keeps conversations only when that is switched on" do
+    [ {}, { keep_conversations: false }, { keep_conversations: "true" }, { keep_conversations: 30 } ].each do |settings|
+      assert_not_predicate build(:account, settings: settings), :keep_conversations?, settings.inspect
+    end
+    assert_predicate build(:account, settings: '{"keep_conversations": true}'), :keep_conversations?
+  end
+
   test "destroying an account destroys its api tokens" do
     token = create(:api_token)
     account = token.account

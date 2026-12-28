@@ -1,0 +1,36 @@
+meta {
+  name: Next Response
+  type: http
+  seq: 12
+}
+
+post {
+  url: {{baseUrl}}/api/v2/scribe_sessions/{{sessionId}}/responses
+  body: json
+  auth: inherit
+}
+
+body:json {
+  {
+    "instructions": "You are a helpful assistant.",
+    "tools": [
+      { "name": "open_form", "description": "Open a form", "parameters": { "type": "object", "properties": { "name": { "type": "string" } } } }
+    ],
+    "items": [
+      { "type": "message", "role": "user", "content": [ { "type": "input_text", "text": "Open the vitals form" } ] }
+    ]
+  }
+}
+
+docs {
+  Asks the account's structuring model what a voice assistant does next. Create
+  the session with `"mode": "responses"` first.
+
+  - 200 — `output`, the items to add to the conversation
+  - 402 usage_limit_exceeded / insufficient_credit
+  - 404 session_not_found / 410 session_expired
+  - 409 validation_error — the session has another mode
+  - 422 validation_error — `instructions`, `tools` or `items` cannot be used
+  - 502 provider_error
+  - 503 responses_not_configured
+}

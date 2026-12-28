@@ -26,6 +26,11 @@ class ScribeSessionsController < ApplicationController
     # interpolated).
     sessions = sessions.where(status: status_filter) if status_filter
     sessions = sessions.where(modality: modality_filter) if modality_filter
+    # A session for responses shows neither a status nor a pending source (see
+    # UiHelper), so it matches neither. Legacy rows have no mode.
+    if status_filter || modality_filter == "pending"
+      sessions = sessions.where("scribe_sessions.mode IS DISTINCT FROM 'responses'")
+    end
 
     @pagy, @scribe_sessions = paginate(sessions)
   end
@@ -36,6 +41,7 @@ class ScribeSessionsController < ApplicationController
     # Ordered in Ruby: everything the page needs is already preloaded, so a
     # `.order` here would re-query the same rows.
     @outputs = @scribe_session.scribe_outputs.sort_by(&:id)
+    @conversation = conversation(@scribe_session)
     @usage_events = @scribe_session.usage_events.sort_by { |event| [ event.created_at, event.id ] }
   end
 
@@ -48,7 +54,7 @@ class ScribeSessionsController < ApplicationController
     @scribe_session = ScribeSession
                         .with_attached_audio_files
                         .with_attached_document_files
-                        .includes(:transcript, :usage_events,
+                        .includes(:transcript, :usage_events, :steps,
                                   transcript_segments: { data_attachment: :blob },
                                   scribe_outputs: :page)
                         .find(params[:id])
@@ -74,6 +80,17 @@ class ScribeSessionsController < ApplicationController
 
   def modality_filter
     params[:modality].presence_in(ScribeSession.modalities.keys)
+  end
+
+  # What is kept of a voice assistant's conversation, oldest first.
+  def conversation(session)
+    return [] unless session.responses?
+
+    # Speech is numbered in the order it was said, but not always stored in it.
+    latest = Time.at(0)
+    said = session.transcript_segments.sort_by(&:seq).map { |segment| [ latest = [ latest, segment.created_at ].max, 0, segment.seq, segment ] }
+    done = session.steps.map { |step| [ step.created_at, 1, step.id, step ] }
+    (said + done).sort_by { |entry| entry.first(3) }.map(&:last)
   end
 
   # --- Pipeline derivation ---------------------------------------------------

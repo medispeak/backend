@@ -16,6 +16,10 @@ module Llm
       new(config).run(:structure, *args, **kwargs)
     end
 
+    def self.converse(config, **kwargs)
+      new(config).run(:converse, **kwargs)
+    end
+
     # documents are passed as in-memory bytes (not IOs), so a fallback attempt
     # re-sends them without any rewind concern.
     def self.ocr(config, *args, **kwargs)

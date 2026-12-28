@@ -10,7 +10,8 @@
 module OpenaiCatalog
   PROVIDER_NAME = "OpenAI".freeze
 
-  # api_model_id => { display_name:, capabilities:, input_per_million:, output_per_million: }
+  # api_model_id => { display_name:, capabilities:, input_per_million:, output_per_million: },
+  # and cached_input_per_million: where it is known
   MODELS = {
     "gpt-5.6-luna" => {
       display_name: "GPT-5.6 Luna",
@@ -38,6 +39,7 @@ module OpenaiCatalog
       },
       # OpenRouter's pass-through figures on 2026-10-05, as for 5.6 Luna above.
       input_per_million: 0.10,
+      cached_input_per_million: 0.01,
       output_per_million: 0.50
     }
   }.freeze
@@ -62,5 +64,18 @@ module OpenaiCatalog
     end
 
     provider
+  end
+
+  # What repeated input costs. A price that an operator changed stays as it is.
+  # Kept apart from provision!, because earlier migrations call that before
+  # model_prices has the column.
+  def self.provision_cached_input_prices!
+    MODELS.each do |api_model_id, attrs|
+      next unless attrs[:cached_input_per_million]
+
+      ModelPrice.where(provider: PROVIDER_NAME, model: api_model_id, currency: "USD", cached_input_per_million: nil,
+                       **attrs.slice(:input_per_million, :output_per_million))
+                .update_all(cached_input_per_million: attrs[:cached_input_per_million])
+    end
   end
 end

@@ -2,7 +2,7 @@ module Llm
   module Adapters
     # Adapter for Sarvam AI's Speech-to-Text (strong on Indic languages +
     # code-mix). One REST endpoint, POST /speech-to-text, whose `mode` param on
-    # the saaras:v3 model does transcribe / translate(->English) / codemix in a
+    # the saaras models do transcribe / translate(->English) / codemix in a
     # single call — so the same config.asr_mode toggle that drives Whisper
     # transcribe/translate drives Sarvam too, and options[:sarvam_mode] can
     # request Sarvam-only modes (codemix/verbatim/translit).

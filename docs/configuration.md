@@ -339,6 +339,71 @@ ModelAssignment.create!(scope_type: "System", function: "asr", ai_model: transcr
   derived from the reported audio tokens (25 per second). Token counts are kept
   on the usage event.
 
+### Responses
+
+A voice assistant ([API](api/v2.md#responses)) needs no assignment of its own. It
+uses the account's `asr` model (`can_transcribe`) and `structuring` model
+(`supports_function_calling`). The clinician waits for each step, so assign a
+fast structuring model. One with a `reasoning_effort` is asked to think only
+briefly here, whatever it is set to. `gpt-6-luna` does well.
+
+For speech, `saaras:v4` from Sarvam is quick and knows the Indian languages. The
+option `responses_asr_mode: "translate"` hands the assistant English whatever was
+spoken, which suits an English screen, and leaves the account's notes in the
+spoken language (`asr_mode`). Give it a fallback that can translate as well:
+
+```ruby
+asr = ModelAssignment.find_by!(scope_type: "System", function: "asr")
+asr.update!(
+  ai_model: AiModel.find_by!(api_model_id: "saaras:v4"),
+  fallback_ai_model: AiModel.find_by!(api_model_id: "whisper-1"),
+  options: asr.options.merge("responses_asr_mode" => "translate")
+)
+```
+
+A web thread waits while the provider works: about a second for each step with
+the models above. The request to the model times out after 20 seconds, and so does
+the one to the fallback. On Vertex AI, getting a new access token about once an
+hour comes on top. Puma has 3 threads unless `RAILS_MAX_THREADS` says otherwise, so
+raise that, which raises the database pool too, before many people talk at once.
+
+Sarvam keeps recordings until its workspace is told otherwise. Set its retention
+to zero days before using it with patients.
+
+On OpenAI, steps go through its Responses API with `store: false`, because its
+newer models call functions only there. Other OpenAI-compatible providers get
+chat completions, and Anthropic its Messages API. Speech and whatever screen text
+the client shares go to the provider, so check its processing regions before
+using this with patient data.
+
+#### Keeping conversations
+
+What is said to an assistant and what it does are not stored, unless the account
+has this in its `settings`:
+
+```json
+{ "keep_conversations": true }
+```
+
+From then on its sessions keep the recordings, their text and the steps the
+assistant asked for, with what the client says came of them. They are on the
+session's page, for everybody who can open it, and like the recordings of a
+consultation they are not deleted by themselves. The text of the clinician's
+screen is not kept, but the names of what was pressed, filled in or pointed at
+are, and so is what the assistant filled in or wrote. All of that can be patient
+data, and the microphone also hears patients and colleagues, so agree on this with
+the hospital first. The setting is not passed on to the accounts below. Switched on
+during a conversation, it also keeps the steps that came before.
+
+What came of a step is told with the next request. For the last step before a
+conversation ends, the page can therefore say "No result reported", also when it
+worked. What the clinician pressed on the screen comes the same way, so a No can be
+listed after the next thing they said. What the assistant said is listed once it is
+sent. If the clinician began to speak at that moment, it was never shown to them.
+
+A recording goes to the storage service after its text is sent back, so nobody
+waits for that. When it can't be stored, the text is kept without it.
+
 ### Important constraints
 
 - **OpenRouter is chat-only — no audio.** Use it (or Anthropic) only for the

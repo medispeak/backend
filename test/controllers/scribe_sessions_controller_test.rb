@@ -67,6 +67,33 @@ class ScribeSessionsControllerTest < ActionDispatch::IntegrationTest
     assert_select "a[href=?]", scribe_session_path(@session), count: 0
   end
 
+  test "index shows a session for responses without a status, with its speech in seconds" do
+    @session.destroy!
+    spoken = create(:scribe_session, account: @account, user: @user, mode: "responses", modality: "audio")
+    2.times { create(:usage_event, account: @account, scribe_session: spoken, function: "asr", audio_seconds: 17) }
+    create(:scribe_session, account: @account, user: @user, mode: "responses", modality: "pending")
+
+    sign_in @user
+    get scribe_sessions_path
+
+    assert_select "tbody .badge", count: 0
+    assert_select "tbody td", text: "Audio", count: 1
+    assert_select "tbody td", text: "34s", count: 1
+    assert_select "tbody td", text: "Pending", count: 0
+  end
+
+  test "index leaves sessions for responses out of the filters for what they do not show" do
+    responses = create(:scribe_session, account: @account, user: @user, modality: "pending", mode: "responses")
+    legacy = create(:scribe_session, account: @account, user: @user, modality: "pending", mode: nil)
+
+    sign_in @user
+    [ { status: "created" }, { modality: "pending" } ].each do |filter|
+      get scribe_sessions_path(filter)
+      assert_select "a[href=?]", scribe_session_path(responses), count: 0
+      assert_select "a[href=?]", scribe_session_path(legacy)
+    end
+  end
+
   test "index filters by modality" do
     document = create(:scribe_session, account: @account, user: @user, modality: "document")
 
@@ -188,6 +215,59 @@ class ScribeSessionsControllerTest < ActionDispatch::IntegrationTest
 
     assert_response :success
     assert_match "Subjective: headache for two days.", response.body
+  end
+
+  test "show explains that a conversation for responses is not saved" do
+    session = create(:scribe_session, account: @account, user: @user,
+                     mode: "responses", modality: "pending", expires_at: 1.day.ago)
+    create(:usage_event, account: @account, scribe_session: session)
+
+    sign_in @user
+    get scribe_session_path(session)
+
+    assert_response :success
+    assert_match "Nothing is saved of this conversation", response.body
+    assert_select "h2", text: "Usage"
+    assert_select "h2", text: /Pipeline|Transcript|Outputs/, count: 0
+    assert_no_match(/committed|Pending|Created<\/span>/, response.body)
+  end
+
+  test "show plays and lists what is kept of a conversation, in the order it happened" do
+    session = create(:scribe_session, account: @account, user: @user, mode: "responses", modality: "audio")
+    said = session.transcript_segments.create!(seq: 0, status: "done", text: "Pulse 84", duration_seconds: 2, created_at: 3.minutes.ago)
+    said.data.attach(io: StringIO.new("wav"), filename: "speech.wav", content_type: "audio/wav")
+    session.steps.create!(call_id: "1", name: "fill_form", arguments: '{"id":"q3"}', text: "Pulse: <b>84</b>", created_at: 2.minutes.ago)
+    session.transcript_segments.create!(seq: 1, status: "done", text: "Open vitals", created_at: 1.minute.ago)
+    session.steps.create!(call_id: "2", name: "press", arguments: '{"name":"Vitals"}')
+    session.steps.create!(call_id: "3", name: "stay_silent", arguments: "{}")
+    session.steps.create!(text: "Which one?")
+
+    sign_in @user
+    get scribe_session_path(session)
+
+    assert_response :success
+    assert_select "[data-controller=audio-player] audio[src=?]",
+                  scribe_session_audio_path(session, source: "segment", source_id: said.id)
+    lines = css_select("[data-conversation] li").map { |line| line.css("[data-who], [data-what]").map { |part| part.text.squish } }
+    assert_equal [ [ "Clinician", "Pulse 84" ], [ "Fill form", "Pulse: <b>84</b>" ], [ "Clinician", "Open vitals" ],
+                   [ "Press", '{"name":"Vitals"} No result reported' ], [ "Stay silent", "No result reported" ],
+                   [ "Assistant", "Which one?" ] ], lines
+    assert_no_match(/Nothing is saved/, response.body)
+  end
+
+  # The pieces of long speech are written out at the same time.
+  test "show lists what was said in the order it was said, not the order it was written out" do
+    session = create(:scribe_session, account: @account, user: @user, mode: "responses")
+    [ 3, 1, 2 ].each_with_index do |minutes, seq|
+      session.transcript_segments.create!(seq: seq, status: "done", text: "Piece #{seq}", created_at: minutes.minutes.ago)
+    end
+    session.steps.create!(name: "fill_form", text: "Filled", created_at: 30.seconds.ago)
+    session.steps.create!(name: "look", text: "Looked", created_at: 150.seconds.ago)
+
+    sign_in @user
+    get scribe_session_path(session)
+
+    assert_equal [ "Piece 0", "Looked", "Piece 1", "Piece 2", "Filled" ], css_select("[data-what]").map { |part| part.text.squish }
   end
 
   # Expiry closes the session to further capture; it deletes nothing, so the

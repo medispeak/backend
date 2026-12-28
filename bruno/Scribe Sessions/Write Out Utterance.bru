@@ -1,0 +1,33 @@
+meta {
+  name: Write Out Utterance
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{baseUrl}}/api/v2/scribe_sessions/{{sessionId}}/responses/utterances
+  body: multipartForm
+  auth: inherit
+}
+
+body:multipart-form {
+  audio: @file(utterance.wav)
+  languages[]: en
+  ~turn: 0
+}
+
+docs {
+  Writes out one thing the clinician said. Create the session with
+  `"mode": "responses"` first.
+
+  `turn` is optional. When an utterance is sent again because the speaker went
+  on, the same number means that only the longest is kept, if anything is.
+
+  - 200 — `text`, empty when nothing was said
+  - 402 usage_limit_exceeded / insufficient_credit
+  - 404 session_not_found / 410 session_expired
+  - 409 validation_error — the session has another mode
+  - 422 validation_error — no recording, or one that cannot be used
+  - 502 provider_error
+  - 503 responses_not_configured
+}

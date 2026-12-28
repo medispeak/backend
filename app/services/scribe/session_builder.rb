@@ -28,11 +28,13 @@ module Scribe
                    modality: nil, language_hint: nil, callback_url: nil,
                    idempotency_key: nil)
       @account = account
-      @outputs = Array(outputs).map { |output| output.to_h.with_indifferent_access }
+      @mode = mode
+      # A session for responses is never uploaded to or committed: nothing comes
+      # out of it, and only an utterance gives it a modality.
+      @outputs = responses? ? [] : Array(outputs).map { |output| output.to_h.with_indifferent_access }
       @user = user
       @api_token = api_token
-      @mode = mode
-      @modality = modality
+      @modality = modality unless responses?
       @language_hint = language_hint
       @callback_url = callback_url
       @idempotency_key = idempotency_key
@@ -55,6 +57,10 @@ module Scribe
 
     attr_reader :account, :outputs, :user, :api_token, :mode, :modality,
                 :language_hint, :callback_url, :idempotency_key
+
+    def responses?
+      mode.to_s == "responses"
+    end
 
     def failure(message)
       Result.new(error: { code: "validation_error", message: message })
@@ -92,6 +98,7 @@ module Scribe
 
     # Returns an error message string, or nil when all outputs are valid.
     def validate_outputs
+      return if responses?
       return "outputs must be a non-empty array" if outputs.blank?
 
       outputs.each do |output|

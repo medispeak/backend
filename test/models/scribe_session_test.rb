@@ -34,8 +34,8 @@ class ScribeSessionTest < ActiveSupport::TestCase
     assert_not session.completed?
   end
 
-  test "mode enum exposes dictation and consultation" do
-    assert_equal %w[dictation consultation].sort, ScribeSession.modes.keys.sort
+  test "mode enum exposes dictation, consultation and responses" do
+    assert_equal %w[dictation consultation responses].sort, ScribeSession.modes.keys.sort
   end
 
   test "mode defaults to consultation" do

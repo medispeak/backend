@@ -57,6 +57,16 @@ module Scribe
       assert_equal "outputs must be a non-empty array", result.error[:message]
     end
 
+    test "a session for responses has neither outputs nor a source, even when it declares them" do
+      [ [], [ { type: "transcript" } ] ].each do |outputs|
+        result = build(outputs: outputs, mode: "responses", modality: "document")
+        assert result.success?
+        assert_predicate result.session, :responses?
+        assert_predicate result.session, :modality_pending?
+        assert_empty result.session.scribe_outputs
+      end
+    end
+
     test "rejects an unknown output type" do
       result = build(outputs: [ { type: "summary" } ])
 

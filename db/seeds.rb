@@ -290,6 +290,7 @@ openrouter_provider = OpenrouterCatalog.provision!
 # OpenAI-direct models beyond the ones created inline below, from
 # lib/openai_catalog.rb (shared with the ProvisionLunaAndGeminiModels migration).
 OpenaiCatalog.provision!
+OpenaiCatalog.provision_cached_input_prices!
 
 anthropic_provider = AiProvider.find_or_create_by!(name: "Anthropic") do |p|
   p.kind = "anthropic"
@@ -392,6 +393,13 @@ sarvam_saaras_model = AiModel.find_or_create_by!(ai_provider: sarvam_provider, a
   m.capabilities = { "accepts_audio" => true, "can_transcribe" => true }
 end
 
+# Its successor and Sarvam's own recommendation, called the same way. Also knows
+# English as it is spoken outside India.
+AiModel.find_or_create_by!(ai_provider: sarvam_provider, api_model_id: "saaras:v4") do |m|
+  m.display_name = "Sarvam Saaras v4 (Indic + global English)"
+  m.capabilities = { "accepts_audio" => true, "can_transcribe" => true }
+end
+
 # MAI-Transcribe 1.5 — multilingual (43 languages incl. ml/hi/ta) with entity
 # biasing via options[:phrase_list] and verbatim output via
 # options[:transcribe_style]. Azure rejects WebM (verified live), but the
@@ -486,6 +494,13 @@ end
 
 # Sarvam Saaras per-minute price (ESTIMATE — confirm against sarvam.ai/pricing).
 AudioModelPrice.find_or_create_by!(provider: "Sarvam", model: "saaras:v3") do |amp|
+  amp.price_per_minute = 0.006
+  amp.currency = "USD"
+  amp.effective_at = Time.current
+end
+
+# ₹0.49 a minute on Sarvam's pay-as-you-go plan, rounded up in dollars.
+AudioModelPrice.find_or_create_by!(provider: "Sarvam", model: "saaras:v4") do |amp|
   amp.price_per_minute = 0.006
   amp.currency = "USD"
   amp.effective_at = Time.current

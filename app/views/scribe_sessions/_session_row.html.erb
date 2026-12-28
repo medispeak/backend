@@ -16,14 +16,16 @@
 %>
 <% settled = scribe_session.usage_events.select(&:finalized?) %>
 <% cost = settled.sum { |event| event.cost || 0 } %>
+<%# Responses save no transcript, but each utterance was measured. %>
+<% seconds = scribe_session.responses? ? settled.sum { |event| event.audio_seconds || 0 } : scribe_session.transcript&.duration_seconds %>
 <tr>
   <td>
     <%= link_to "##{scribe_session.id}", scribe_session_path(scribe_session),
           class: "mono font-medium text-gray-900 hover:text-blue-600" %>
   </td>
   <td class="whitespace-nowrap text-gray-500"><%= friendly_time(scribe_session.created_at) %></td>
-  <td><%= status_badge(scribe_session.status) %></td>
-  <td class="whitespace-nowrap"><%= scribe_session.modality.to_s.humanize %></td>
+  <td><%= session_badge(scribe_session) %></td>
+  <td class="whitespace-nowrap"><%= session_source(scribe_session) || "—" %></td>
   <td class="whitespace-nowrap text-gray-500"><%= scribe_session.mode.to_s.humanize %></td>
   <td class="num text-right whitespace-nowrap">
     <% if outputs.size.zero? %>
@@ -33,7 +35,7 @@
     <% end %>
   </td>
   <td class="num text-right whitespace-nowrap text-gray-500">
-    <%= format_duration(scribe_session.transcript&.duration_seconds) %>
+    <%= format_duration(seconds) %>
   </td>
   <%#
     A single session can legitimately cost a fraction of a cent. Rounding that

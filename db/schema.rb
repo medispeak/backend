@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_11_100000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_27_100000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -197,6 +197,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_11_100000) do
   end
 
   create_table "model_prices", force: :cascade do |t|
+    t.decimal "cached_input_per_million", precision: 16, scale: 8
     t.datetime "created_at", null: false
     t.string "currency", default: "USD"
     t.datetime "deprecated_at"
@@ -272,6 +273,16 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_11_100000) do
 
   add_check_constraint "scribe_sessions", "document_pages >= 0 AND document_pages <= 20", name: "scribe_sessions_document_pages_within_cap", validate: false
 
+  create_table "scribe_steps", force: :cascade do |t|
+    t.text "arguments"
+    t.string "call_id"
+    t.datetime "created_at", null: false
+    t.string "name"
+    t.bigint "scribe_session_id", null: false
+    t.text "text"
+    t.index ["scribe_session_id", "call_id"], name: "index_scribe_steps_on_scribe_session_id_and_call_id", unique: true
+  end
+
   create_table "scribe_transcript_segments", force: :cascade do |t|
     t.integer "attempt", default: 0, null: false
     t.string "content_type"
@@ -322,6 +333,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_11_100000) do
     t.bigint "account_id", null: false
     t.bigint "api_token_id"
     t.decimal "audio_seconds", precision: 12, scale: 3, default: "0.0"
+    t.integer "cached_input_tokens", default: 0, null: false
     t.decimal "cost", precision: 12, scale: 6
     t.decimal "cost_settlement", precision: 12, scale: 6
     t.datetime "created_at", null: false
@@ -344,6 +356,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_11_100000) do
     t.string "status", default: "pending", null: false
     t.integer "total_tokens", default: 0, null: false
     t.decimal "unit_price_audio_min", precision: 16, scale: 8
+    t.decimal "unit_price_cached_input", precision: 16, scale: 8
     t.decimal "unit_price_input", precision: 16, scale: 8
     t.decimal "unit_price_output", precision: 16, scale: 8
     t.decimal "unit_price_page", precision: 16, scale: 8
@@ -412,6 +425,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_11_100000) do
   add_foreign_key "scribe_audio_chunks", "scribe_sessions"
   add_foreign_key "scribe_outputs", "scribe_sessions"
   add_foreign_key "scribe_sessions", "accounts"
+  add_foreign_key "scribe_steps", "scribe_sessions"
   add_foreign_key "scribe_transcript_segments", "scribe_sessions"
   add_foreign_key "templates", "accounts"
   add_foreign_key "transcripts", "scribe_sessions"

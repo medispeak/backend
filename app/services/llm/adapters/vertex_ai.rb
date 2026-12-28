@@ -181,7 +181,7 @@ module Llm
       # The token expires after one hour; rebuild each client so a long-lived
       # Rails process never retains a stale Authorization header.
       def client
-        OpenAI::Client.new(client_options)
+        new_client
       end
 
       def client_options

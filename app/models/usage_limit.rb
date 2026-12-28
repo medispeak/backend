@@ -19,4 +19,8 @@ class UsageLimit < ApplicationRecord
   validates :period, presence: true, inclusion: { in: PERIODS }
   validates :limit_value, presence: true, numericality: { greater_than: 0 }
   validates :scope, uniqueness: { scope: %i[account_id metric period] }
+
+  def reached_message
+    "#{period.capitalize} #{metric} limit reached for this #{scope == 'per_user' ? 'user' : 'account'}"
+  end
 end

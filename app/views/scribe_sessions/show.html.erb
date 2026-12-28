@@ -2,7 +2,7 @@
 
 <%
   summary = [
-    @scribe_session.modality.to_s.humanize,
+    session_source(@scribe_session),
     @scribe_session.mode.to_s.humanize,
     ("language #{@scribe_session.language}" if @scribe_session.language.present?),
     "started #{friendly_time(@scribe_session.created_at)}"
@@ -12,7 +12,7 @@
 <%= render "shared/page_header",
       title: safe_join([ "Consultation ", tag.span("##{@scribe_session.id}", class: "font-mono") ]),
       subtitle: summary do %>
-  <%= status_badge(@scribe_session.status) %>
+  <%= status_badge(@scribe_session.status) unless @scribe_session.responses? %>
   <%= link_to "All consultations", scribe_sessions_path, class: "btn btn-white btn-small" %>
 <% end %>
 
@@ -25,11 +25,19 @@
   %>
   <div class="mb-6 rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-600">
     This consultation expired on <%= @scribe_session.expires_at.strftime("%-d %b %Y, %H:%M") %>.
-    No further <%= @scribe_session.modality_document? ? "documents" : "audio" %> can be added to it and
-    it can no longer be committed. Everything already captured is shown below.
+    <% if @scribe_session.responses? %>
+      It can no longer be used.
+    <% else %>
+      No further <%= @scribe_session.modality_document? ? "documents" : "audio" %> can be added to it and
+      it can no longer be committed. Everything already captured is shown below.
+    <% end %>
   </div>
 <% end %>
 
+<% if @scribe_session.responses? %>
+  <%= render "scribe_sessions/conversation", scribe_session: @scribe_session, entries: @conversation %>
+<% else %>
+<%# Not indented: this branch runs until the Usage section. %>
 <%#
   Pipeline strip: where this session actually got to. Each stage's state is
   derived in the controller from persisted data — attachments, the transcript
@@ -145,6 +153,8 @@
     </div>
   <% end %>
 </section>
+
+<% end %>
 
 <%# --- Usage --------------------------------------------------------------- %>
 <section class="card mt-6">
